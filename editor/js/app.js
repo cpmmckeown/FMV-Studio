@@ -22,6 +22,7 @@ window.Studio.app = (() => {
 
   function init() {
     window.Studio.graph.init();
+    initChecker();
     window.Studio.stage.init();
     window.Studio.inspector.init();
     window.Studio.preview.init();
@@ -155,9 +156,102 @@ window.Studio.app = (() => {
   }
 
   // ── Export ───────────────────────────────────────────────────
-  function showExport() {
+  async function showExport() {
     if (!store().game) return;
+    $('exportWarning').hidden = true;
     $('exportDialog').hidden = false;
+    // Not a gate: just make sure nobody exports a broken game without knowing
+    const errors = (await runCheck(true)).filter(f => f.level === 'error').length;
+    if (errors) {
+      $('exportWarningText').textContent = `The project check found ${errors} thing${errors === 1 ? '' : 's'} that will go wrong when played. You can still export.`;
+      $('exportWarning').hidden = false;
+    }
+  }
+
+  // ── Project check ────────────────────────────────────────────
+  let findings = [];
+  let missing = [];          // missing-file findings, from the last time the files were looked at
+  let checkTimer = null;
+  const LEVELS = [
+    ['error',   'Will go wrong'],
+    ['warning', 'Worth a look'],
+    ['info',    'Good to know'],
+  ];
+
+  function initChecker() {
+    $('btnCheck').addEventListener('click', () => { $('checkPanel').hidden ? openCheck() : closeCheck(); });
+    $('checkClose').addEventListener('click', closeCheck);
+    $('checkAgain').addEventListener('click', () => runCheck(true));
+    $('exportReview').addEventListener('click', () => { $('exportDialog').hidden = true; openCheck(); });
+    store().on(kind => {
+      if (kind === 'status' || kind === 'select') return;
+      clearTimeout(checkTimer);
+      // Files are only looked for again when something was added or removed; the rest is instant
+      checkTimer = setTimeout(() => runCheck(kind === 'load' || kind === 'structure' || kind === 'reset'), kind === 'load' ? 0 : 400);
+    });
+  }
+
+  async function runCheck(withFiles) {
+    const st = store();
+    if (!st.game) return [];
+    if (withFiles) {
+      try { missing = await window.Studio.checker.missingFiles(st.game, st.dir); } catch (e) { missing = []; }
+    }
+    findings = missing.concat(window.Studio.checker.check(st.game));
+    const serious = findings.filter(f => f.level !== 'info').length;
+    $('checkCount').textContent = serious;
+    $('checkCount').hidden = !serious;
+    $('checkCount').classList.toggle('bad', findings.some(f => f.level === 'error'));
+    if (!$('checkPanel').hidden) showFindings();
+    return findings;
+  }
+
+  function openCheck() {
+    $('checkPanel').hidden = false;
+    $('btnCheck').classList.add('on');
+    runCheck(true);
+    showFindings();
+  }
+
+  function closeCheck() {
+    $('checkPanel').hidden = true;
+    $('btnCheck').classList.remove('on');
+  }
+
+  function showFindings() {
+    const st = store();
+    const list = $('checkList');
+    list.innerHTML = '';
+    if (!findings.some(f => f.level !== 'info')) {
+      const ok = document.createElement('p');
+      ok.className = 'check-ok';
+      ok.textContent = 'Nothing wrong found. Every scene can be reached and every link goes somewhere.';
+      list.appendChild(ok);
+    }
+    LEVELS.forEach(([level, title]) => {
+      const group = findings.filter(f => f.level === level);
+      if (!group.length) return;
+      const h = document.createElement('h4');
+      h.className = 'check-level ' + level;
+      h.textContent = `${title} (${group.length})`;
+      list.appendChild(h);
+      group.forEach(f => {
+        const b = document.createElement('button');
+        b.className = 'check-item ' + level;
+        const where = document.createElement('strong');
+        const scene = f.scene && st.scene(f.scene);
+        where.textContent = scene ? scene.name : 'Project settings';
+        const what = document.createElement('span');
+        what.textContent = f.text;
+        b.append(where, what);
+        b.addEventListener('click', () => {
+          st.setView('map');
+          if (scene) { st.select(scene.id); window.Studio.graph.focus(scene.id); }
+          else st.select(null);
+        });
+        list.appendChild(b);
+      });
+    });
   }
 
   async function exportGame(kind) {

@@ -226,6 +226,9 @@ ipcMain.handle('media:import', async (_e, dir, paths) => {
 });
 
 /** Read a text file from the project's media folder (subtitles). */
+/** Which of these project files don't exist (for the project checker). */
+ipcMain.handle('media:missing', async (_e, dir, files) => files.filter(f => !fs.existsSync(path.join(dir, f))));
+
 ipcMain.handle('media:readText', async (_e, dir, file) => {
   const full = path.resolve(dir, file);
   if (path.relative(dir, full).startsWith('..')) throw new Error('That file isn’t in the project.');

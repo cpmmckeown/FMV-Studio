@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('studio', {
   importMedia:  (dir, paths) => ipcRenderer.invoke('media:import', dir, paths),
   chooseMedia:  (dir, kind)  => ipcRenderer.invoke('media:choose', dir, kind),
   readText:     (dir, file)  => ipcRenderer.invoke('media:readText', dir, file),
+  missingFiles: (dir, files) => ipcRenderer.invoke('media:missing', dir, files),
 
   exportGame:   (dir, game)  => ipcRenderer.invoke('game:export', dir, game),
   exportDesktop:(dir, game)  => ipcRenderer.invoke('game:exportDesktop', dir, game),

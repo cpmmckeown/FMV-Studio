@@ -16,6 +16,7 @@
   <button id="btnAddScene" title="Add a new scene">+ Scene ▾</button>
   <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
   <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
+  <button id="btnCheck" title="Look over the whole game for problems">Check <span id="checkCount" class="count" hidden></span></button>
   <button id="btnProject" title="Title, variables and the look of the choice buttons">Project settings</button>
   <button id="btnExport" title="Make a version of your game to share">Export game</button>
   <button id="btnPlay" class="primary" title="Play the whole game from the start">▶ Play</button>
@@ -34,6 +35,16 @@
       <span><i class="line timer"></i>time runs out</span>
       <span><i class="line end"></i>video ends</span>
       <span><i class="line logic"></i>logic</span>
+    </div>
+
+    <div id="checkPanel" class="check-panel" hidden>
+      <div class="check-head">
+        <strong>Project check</strong>
+        <div class="spacer"></div>
+        <button id="checkAgain" title="Look again, including for missing files">Check again</button>
+        <button id="checkClose" class="icon" title="Close">×</button>
+      </div>
+      <div id="checkList" class="check-list"></div>
     </div>
 
     <div id="stageView" hidden>
@@ -84,6 +95,10 @@
     <button id="exportClose" class="icon welcome-close" title="Cancel">×</button>
     <h1>Export your game</h1>
     <p class="tagline">Your project stays as it is, so you can keep working on it.</p>
+    <div id="exportWarning" class="export-warning" hidden>
+      <span id="exportWarningText"></span>
+      <button id="exportReview" class="link">Show me</button>
+    </div>
     <button id="exportWeb" class="export-option">
       <strong>For the web</strong>
       <span>A folder to upload to itch.io or open in a browser. Small, and plays on any computer.</span>
@@ -118,6 +133,7 @@
 </div>
 
 <script src="js/store.js"></script>
+<script src="js/checker.js"></script>
 <script src="js/graph.js"></script>
 <script src="js/stage.js"></script>
 <script src="js/inspector.js"></script>

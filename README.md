@@ -63,6 +63,7 @@ editor/
   js/stage.js      Arranging a point-and-click scene's hotspots
   js/inspector.js  The form for the selected scene / project settings
   js/preview.js    Keeps the preview iframe in step with the store
+  js/checker.js    The project check: problems across the whole game
   js/app.js        Welcome screen, top bar, shortcuts, export
 scripts/           Smoke tests: boot the app against a project, click through it, screenshot it
 ```
@@ -92,7 +93,7 @@ Things happen through **actions** (go to a scene, give or take an item, show a m
 2. ✅ Point-and-click scenes (hotspots) and an inventory
 3. ✅ Close-ups (magnifier, documents that open), "using items here" rules, scene transitions
 4. ✅ Questions (deduction) scenes, logic scenes, "if… otherwise…" actions
-5. Classroom guard rails: project checker, templates
+5. Classroom guard rails: ✅ project check, templates
 
 ## Subtitles
 

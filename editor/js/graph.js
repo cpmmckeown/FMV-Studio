@@ -50,6 +50,7 @@ window.Studio.graph = (() => {
   let mouse = { x: 0, y: 0 };   // world coordinates
   let playing = null;
   let queued = false;
+  let reach = new Set();   // scenes the player can get to; the others are drawn faded
 
   // ── Setup ────────────────────────────────────────────────────
   function init() {
@@ -258,6 +259,7 @@ window.Studio.graph = (() => {
 
     ctx.setTransform(dpr * view.z, 0, 0, dpr * view.z, dpr * view.x, dpr * view.y);
     const list = scenes();
+    reach = store().game ? window.Studio.checker.reachable(store().game) : new Set();
     const byId = {};
     list.forEach(s => { byId[s.id] = s; });
 
@@ -330,6 +332,8 @@ window.Studio.graph = (() => {
     const st = store();
     const isSelected = st.selected === s.id;
     const isTarget   = drag && drag.type === 'link' && hover === s.id;
+    ctx.save();
+    if (!reach.has(s.id) && !isSelected) ctx.globalAlpha = 0.45;   // nothing leads here yet
 
     ctx.shadowColor = 'rgba(0,0,0,0.45)';
     ctx.shadowBlur = 14;
@@ -396,6 +400,8 @@ window.Studio.graph = (() => {
       ctx.textAlign = 'center';
       ctx.fillText('!', s.x + NODE_W - 16, s.y + 16.5);
     }
+
+    ctx.restore();
 
     // Outline
     roundRect(s.x, s.y, NODE_W, NODE_H, 10);
@@ -737,5 +743,14 @@ window.Studio.graph = (() => {
     st.commit('structure');
   }
 
-  return { _view: () => view, init, redraw, fit, zoom, newSceneInView, removeScene, duplicate, setPlaying, showMenu, NODE_W, NODE_H };
+  /** Bring a scene into the middle of the view (used by the project check). */
+  function focus(id) {
+    const s = store().scene(id);
+    if (!s) return;
+    view.x = canvas.clientWidth  / 2 - (s.x + NODE_W / 2) * view.z;
+    view.y = canvas.clientHeight / 2 - (s.y + NODE_H / 2) * view.z;
+    redraw();
+  }
+
+  return { _view: () => view, focus, init, redraw, fit, zoom, newSceneInView, removeScene, duplicate, setPlaying, showMenu, NODE_W, NODE_H };
 })();

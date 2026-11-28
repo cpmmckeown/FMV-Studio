@@ -331,3 +331,33 @@ body.dragging iframe { pointer-events: none; }
 /* ── Video wall ── */
 .card.tile { border-left-color: var(--end); }
 .row .hint { flex: none; }
+
+/* ── Project check ── */
+#btnCheck .count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 18px; }
+#btnCheck .count.bad { background: var(--danger); color: #fff; }
+.check-panel {
+  position: absolute; left: 12px; top: 12px; bottom: 56px; z-index: 20;
+  width: 360px; max-width: calc(100% - 24px);
+  display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 14px 40px rgba(0,0,0,0.5);
+}
+.check-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.check-head button { padding: 4px 9px; font-size: 12px; }
+.check-list { flex: 1; overflow-y: auto; padding: 6px 10px 14px; }
+.check-ok { color: var(--choice); margin: 10px 2px; }
+.check-level { margin: 14px 2px 6px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.check-level.error { color: var(--danger); }
+.check-level.warning { color: var(--accent); }
+.check-level.info { color: var(--muted); }
+.check-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; margin-top: 6px; padding: 8px 10px;
+  text-align: left; white-space: normal; border-left-width: 3px;
+}
+.check-item.error { border-left-color: var(--danger); }
+.check-item.warning { border-left-color: var(--accent); }
+.check-item.info { border-left-color: var(--line); }
+.check-item strong { font-size: 12px; color: var(--text); }
+.check-item span { color: var(--muted); }
+.export-warning { display: flex; gap: 10px; align-items: baseline; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--danger); border-radius: var(--radius); color: var(--text); }
