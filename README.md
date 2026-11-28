@@ -1,6 +1,6 @@
 # FMV Studio
 
-A visual editor for making full-motion-video games and interactive films — no code needed.
+A drag and drop engine for creating FMV games, interactive films and iDocs — no code needed.
 
 You lay scenes out on a map, link them with choices, and watch the real game play in the preview as you work. Export gives you a folder that runs in any browser.
 
