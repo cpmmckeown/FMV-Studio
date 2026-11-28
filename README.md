@@ -1,0 +1,101 @@
+# FMV Studio
+
+A visual editor for making full-motion-video games and interactive films — no code needed.
+
+You lay scenes out on a map, link them with choices, and watch the real game play in the preview as you work. Export gives you a folder that runs in any browser.
+
+## Running it
+
+```bash
+npm install
+npm start
+```
+
+## Building the app people actually use
+
+Students don't need Node.js: they get a normal app. On Windows:
+
+```bash
+npm run build
+```
+
+Each build counts the version up by one (0.1.1, 0.1.2, …) before building, and the welcome screen shows which version is running. (Running `npx electron-builder` directly builds without counting up.)
+
+That makes, in `dist/`:
+
+- `FMV Studio Setup <version>.exe`: an installer (installs for the current user, no admin rights needed)
+- `FMV Studio <version> Portable.exe`: a single file that runs without installing, handy on locked-down school machines
+
+Mac (`--mac`, gives a `.dmg`) has to be built on a Mac, and Linux (`--linux`, gives an `.AppImage` and a `.deb`) is easiest on Linux. A GitHub Actions workflow can build all three for free. The app icon is `build/icon.png` (1024×1024); electron-builder makes the Windows, Mac and Linux icons from it. None of the builds are code-signed yet, so Windows SmartScreen and macOS Gatekeeper will warn the first time they're opened.
+
+## How it fits together
+
+```
+Editor (Electron app)  ──writes──▶  game.json  ◀──reads──  Runtime (plain JS player)
+```
+
+- **A project is a folder**: `game.json` (the whole game) plus `media/` (every video, image and sound). Files you add are copied into `media/`, so a project folder can be moved or handed in as-is.
+- **The runtime** (`runtime/`) plays a `game.json`. It has no dependencies and knows nothing about the editor. The editor's preview is this same player in an iframe, so preview and export can't drift apart.
+- **Export** copies the runtime, the game data and the media the game actually uses into one folder. Open its `index.html` to play, or zip it for itch.io.
+
+```
+main.js            Electron main process: project folders, media import, export
+preload.js         The bridge between the editor and main.js
+runtime/
+  player.js        The game player (one renderer per scene type)
+  player.css
+  index.html       Shell for exported games
+  preview.html     Shell for the editor's live preview
+editor/
+  index.html
+  css/editor.css
+  js/store.js      The open project: data model, undo history, autosave
+  js/graph.js      The story map (canvas)
+  js/stage.js      Arranging a point-and-click scene's hotspots
+  js/inspector.js  The form for the selected scene / project settings
+  js/preview.js    Keeps the preview iframe in step with the store
+  js/app.js        Welcome screen, top bar, shortcuts, export
+scripts/           Smoke tests: boot the app against a project, click through it, screenshot it
+```
+
+## Adding a scene type
+
+Each scene type is three things:
+
+1. **Schema** — its fields, in `emptyScene()` in `editor/js/store.js`
+2. **Renderer** — how it plays, in `runtime/player.js`
+3. **Form** — how it's edited, in `editor/js/inspector.js`
+
+Six types so far:
+
+- `video`: a video or image with choices, an optional countdown, music and variables. Choices can act straight away or wait for the clip to finish.
+- `closeup`: a picture (or several, for things that open or turn over) looked at closely, with an optional magnifying glass. It opens over the scene the player is in rather than replacing it.
+- `deduction` (shown as "Questions"): a run of questions over a background. Answers can be remembered in variables and the right ones counted, with an optional "are you sure?" step.
+- `logic`: never seen by the player. Checks conditions in order and sends them on to the first scene that matches, or an "otherwise" scene.
+- `gallery` (shown as "Video wall"): several clips at once, as a centred menu of tiles or a grid filling the screen (tiles can span cells). Tiles sit dimmed until pointed at, then light up, zoom and play; clicking one runs its actions.
+- `hotspots`: a point-and-click scene. A background with hotspots (pictures or invisible areas) laid over it, arranged on the stage (`editor/js/stage.js`).
+
+Things happen through **actions** (go to a scene, give or take an item, show a message, change a variable, play a sound, show a close-up's next picture, and "if… otherwise…" which holds two more lists of actions) and are gated by **conditions** (a variable's value, or whether an item is carried or has been picked up). Both are plain data in `game.json`; the shapes are documented in `editor/js/store.js`.
+
+## Roadmap
+
+1. ✅ Story map, video scenes, live preview, export
+2. ✅ Point-and-click scenes (hotspots) and an inventory
+3. ✅ Close-ups (magnifier, documents that open), "using items here" rules, scene transitions
+4. ✅ Questions (deduction) scenes, logic scenes, "if… otherwise…" actions
+5. Classroom guard rails: project checker, templates
+
+## Subtitles
+
+Each video scene can take an `.srt` or `.vtt` file (under On screen, or drop it onto the scene on the map). The editor reads it into the project (`scene.subtitles.cues`), so exports carry the lines inside `game.js` and nothing extra has to load; after editing the file, press Reload. How subtitles look is in Project settings. In exported games the pause menu (Esc) switches them on and off, and that choice is remembered.
+
+## Exporting games
+
+**Export game** offers two versions; the project itself is untouched either way.
+
+- **For the web**: `<title> (web)/`, with `index.html`, the player, `game.js` (the game data), only the media the game uses, and the font its buttons use (from `runtime/fonts/`, so no internet is needed).
+- **As a Windows / Mac / Linux app**: FMV Studio copies its own Electron runtime, puts the web version inside it with the small shell in `desktop/`, and stamps on the game's name and icon (Windows uses `rcedit`; a Mac app gets an `.icns`, an edited `Info.plist` and an ad-hoc `codesign`). It always makes an app for the kind of computer FMV Studio is running on. The Mac path has not been tested yet.
+
+Both versions save the player's progress (`localStorage`, one save per game id), offer Continue / New game when reopened, and open a pause menu on Esc.
+
+Also in: hover and click sounds (project-wide, with per-hotspot overrides) and music ducking. Ducking listens to the clip through Web Audio where that works (a web server, or inside Electron); a game opened straight from a folder in a browser falls back to keeping the music down while any clip with sound plays, because browsers give Web Audio silence from `file://`.

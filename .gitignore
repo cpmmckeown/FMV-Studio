@@ -1,0 +1,7 @@
+node_modules/
+dist/
+
+# Files operating systems leave behind
+.DS_Store
+Thumbs.db
+desktop.ini

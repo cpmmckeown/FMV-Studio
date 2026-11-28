@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FMV Studio game</title>
+<link rel="stylesheet" href="player.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; }
+  #game { width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<script src="player.js"></script>
+<script src="game.js"></script>
+<script>
+  // window.fmvDesktop only exists when the game runs as a desktop app (see desktop/preload.js)
+  var desktop = window.fmvDesktop || null;
+  document.title = window.FMV_GAME.title || 'FMV Studio game';
+  var player = FMVPlayer.mount(document.getElementById('game'), window.FMV_GAME, {
+    baseUrl: '',
+    saves: true,     // remember where the player got to
+    menu: true,      // Esc opens the pause menu
+    desktop: desktop,
+  });
+  player.boot();
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') player.togglePause();
+    if (e.key === 'f' || e.key === 'F') player.toggleFullscreen();
+  });
+</script>
+</body>
+</html>

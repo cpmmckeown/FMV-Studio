@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preview</title>
+<link rel="stylesheet" href="player.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #game { width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<script src="player.js"></script>
+<script>
+  // The editor's live preview: the real player, driven by messages from the editor window.
+  var player = null;
+  var root = document.getElementById('game');
+  function tell(msg) { parent.postMessage(msg, '*'); }
+
+  window.addEventListener('message', function (e) {
+    var m = e.data || {};
+    if (m.type === 'reset') {
+      if (player) player.destroy();
+      player = null;
+    } else if (m.type === 'game') {
+      if (!player) {
+        player = FMVPlayer.mount(root, m.game, {
+          baseUrl: m.baseUrl,
+          muted: m.muted,
+          onScene: function (id) { tell({ type: 'scene', id: id }); },
+        });
+      } else {
+        player.setBaseUrl(m.baseUrl);
+        player.update(m.game);
+      }
+    } else if (!player) {
+      return;
+    } else if (m.type === 'start') {
+      player.start(m.sceneId);
+    } else if (m.type === 'mute') {
+      player.setMuted(m.muted);
+    } else if (m.type === 'reveal') {
+      player.revealChoices();
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') tell({ type: 'escape' });
+  });
+
+  tell({ type: 'ready' });
+</script>
+</body>
+</html>

@@ -1,0 +1,458 @@
+/* FMV Studio — Runtime Player styles.
+   Everything is laid out on a fixed virtual stage (1920×1080 by default)
+   that player.js scales to fit its container. */
+
+.fmv-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+.fmv-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-family: var(--fmv-font, system-ui, sans-serif);
+}
+
+.fmv-layer { position: absolute; inset: 0; }
+
+.fmv-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.fmv-media.on { opacity: 1; }
+
+/* ── Choices ── */
+.fmv-choices {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  top: var(--fmv-choices-top, 850px);
+  display: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--fmv-choices-gap, 18px);
+  z-index: 6;
+}
+.fmv-choices.on {
+  display: flex;
+  animation: fmv-fade-up 0.8s cubic-bezier(.22,.61,.36,1) both;
+}
+
+@keyframes fmv-fade-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.fmv-choice {
+  font: inherit;
+  font-size: var(--fmv-btn-size, 32px);
+  color: var(--fmv-btn-color, #fff);
+  width: var(--fmv-btn-width, 500px);
+  padding: var(--fmv-btn-pad, 20px);
+  border-radius: var(--fmv-btn-radius, 16px);
+  background: var(--fmv-btn-bg, rgba(80,80,80,0.45));
+  -webkit-backdrop-filter: blur(var(--fmv-btn-blur, 12px));
+  backdrop-filter: blur(var(--fmv-btn-blur, 12px));
+  border: 1px solid rgba(255,255,255,0.15);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08);
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.3s ease, background 0.3s ease, box-shadow 0.3s ease;
+}
+.fmv-choice:hover {
+  background: var(--fmv-btn-bg-hover, rgba(100,100,100,0.6));
+  transform: translateY(-3px);
+  box-shadow: 0 12px 32px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.1);
+}
+.fmv-choice:active { transform: scale(0.98); }
+.fmv-choice:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+/* ── Countdown ── */
+.fmv-timer {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--fmv-choices-top, 850px) - 44px);
+  width: 800px;
+  height: 8px;
+  margin-left: -400px;
+  border-radius: 4px;
+  background: rgba(255,255,255,0.2);
+  overflow: hidden;
+  display: none;
+  z-index: 6;
+}
+.fmv-timer.on { display: block; }
+.fmv-timer-bar {
+  width: 100%;
+  height: 100%;
+  background: #fff;
+  transform-origin: left center;
+}
+
+/* ── Messages ── */
+.fmv-note {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 46%;
+  text-align: center;
+  font: 34px system-ui, sans-serif;
+  color: rgba(255,255,255,0.7);
+  display: none;
+  z-index: 5;
+}
+.fmv-note.on { display: block; }
+
+.fmv-gate {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  border: 0;
+  background: rgba(0,0,0,0.6);
+  color: #fff;
+  font: 600 22px system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  z-index: 10;
+}
+.fmv-gate.on { display: flex; }
+
+/* ── Choices: "wait for the video to finish" ── */
+.fmv-choices.locked .fmv-choice { pointer-events: none; opacity: 0.25; transition: opacity 0.3s ease; }
+.fmv-choices.locked .fmv-choice.chosen { opacity: 1; }
+
+/* ── Hotspots ── */
+.fmv-hotspots { position: absolute; inset: 0; z-index: 3; }
+.fmv-hotspot {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+.fmv-hotspot img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.fmv-hotspot:hover,
+.fmv-hotspot:focus-visible {
+  outline: none;
+  filter: brightness(1.2) drop-shadow(0 0 var(--fmv-glow-size, 6px) var(--fmv-glow, #ffee88));
+}
+
+/* ── Inventory ── */
+.fmv-bag {
+  position: absolute;
+  display: none;
+  width: var(--fmv-bag-size, 150px);
+  height: var(--fmv-bag-size, 150px);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  z-index: 8;
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+.fmv-bag.on { display: block; }
+.fmv-bag img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.fmv-bag:hover { transform: translateY(-4px); filter: brightness(1.15); }
+.fmv-bag.bottom-left  { left: 40px;  bottom: 40px; }
+.fmv-bag.bottom-right { right: 40px; bottom: 40px; }
+.fmv-bag.top-left     { left: 40px;  top: 40px; }
+.fmv-bag.top-right    { right: 40px; top: 40px; }
+.fmv-bag.plain {
+  width: auto;
+  height: auto;
+  padding: 18px 34px;
+  font: inherit;
+  font-size: 30px;
+  color: var(--fmv-btn-color, #fff);
+  background: var(--fmv-btn-bg, rgba(80,80,80,0.45));
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: var(--fmv-btn-radius, 16px);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.fmv-bag.pulse { animation: fmv-pulse 0.7s ease; }
+@keyframes fmv-pulse {
+  0%, 100% { scale: 1; }
+  40%      { scale: 1.25; filter: brightness(1.5); }
+}
+
+.fmv-inventory {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.78);
+  z-index: 7;
+}
+.fmv-inventory.on { display: flex; animation: fmv-fade 0.25s ease both; }
+@keyframes fmv-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.fmv-inventory-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 36px;
+  max-width: 1500px;
+  max-height: 800px;
+  overflow-y: auto;
+  padding: 20px;
+}
+.fmv-inventory-empty { font-size: 34px; opacity: 0.7; margin: 0; }
+.fmv-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 260px;
+  padding: 20px;
+  font: inherit;
+  font-size: 26px;
+  color: #fff;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+.fmv-item:hover { transform: translateY(-4px); background: rgba(255,255,255,0.12); }
+.fmv-item img { width: 200px; height: 200px; object-fit: contain; pointer-events: none; }
+
+/* ── Messages said to the player ── */
+.fmv-say {
+  position: absolute;
+  left: 50%;
+  bottom: 70px;
+  max-width: 1300px;
+  padding: 16px 30px;
+  translate: -50% 0;
+  font-size: 34px;
+  text-align: center;
+  background: rgba(0,0,0,0.7);
+  border-radius: 12px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 9;
+}
+.fmv-say.on { animation: fmv-say 4s ease both; }
+@keyframes fmv-say {
+  0%   { opacity: 0; transform: translateY(12px); }
+  8%   { opacity: 1; transform: translateY(0); }
+  80%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ── Scene transitions ── */
+.fmv-hotspots { animation: fmv-fade var(--fmv-in, 0ms) ease both; }
+
+/* ── Close-ups ── */
+.fmv-closeup {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.8);
+  z-index: 7;
+}
+.fmv-closeup.on { display: flex; animation: fmv-fade 0.25s ease both; }
+.fmv-closeup.empty::after { content: 'No picture chosen for this close-up yet.'; font: 34px system-ui, sans-serif; opacity: 0.7; }
+.fmv-closeup.empty .fmv-closeup-box { display: none; }
+.fmv-closeup-box { position: relative; line-height: 0; }
+.fmv-closeup-pic { display: block; max-width: 1720px; max-height: 980px; }
+.fmv-closeup-pic.clickable { cursor: pointer; }
+.fmv-closeup-pic.magnify { cursor: none; }
+.fmv-lens {
+  position: absolute;
+  display: none;
+  border-radius: 50%;
+  border: 4px solid rgba(255,255,255,0.85);
+  box-shadow: 0 10px 40px rgba(0,0,0,0.6), inset 0 0 30px rgba(0,0,0,0.25);
+  background-repeat: no-repeat;
+  background-color: #000;
+  pointer-events: none;
+}
+.fmv-lens.on { display: block; }
+.fmv-closeup-x {
+  position: absolute;
+  top: 36px;
+  right: 40px;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.25);
+  background: rgba(0,0,0,0.5);
+  color: #fff;
+  font: 48px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.fmv-closeup-x:hover { background: rgba(255,255,255,0.18); }
+.fmv-inventory { z-index: 8; }
+.fmv-bag { z-index: 9; }
+.fmv-say { z-index: 10; }
+.fmv-gate { z-index: 12; }
+
+/* ── Deduction questions ── */
+.fmv-prompt {
+  position: absolute;
+  left: 160px;
+  right: 160px;
+  bottom: calc(1080px - var(--fmv-choices-top, 850px) + 30px);
+  display: none;
+  white-space: pre-line;
+  text-align: center;
+  font-size: 46px;
+  line-height: 1.35;
+  text-shadow: 0 2px 12px rgba(0,0,0,0.9), 0 0 2px rgba(0,0,0,0.9);
+  z-index: 6;
+}
+.fmv-prompt.on { display: block; animation: fmv-fade-up 0.8s cubic-bezier(.22,.61,.36,1) both; }
+
+/* ── Start and pause menus (exported games) ── */
+.fmv-menu {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 60px;
+  background: rgba(0,0,0,0.82);
+  z-index: 11;
+}
+.fmv-menu.on { display: flex; animation: fmv-fade 0.3s ease both; }
+.fmv-menu-title { font-size: 72px; letter-spacing: 0.04em; text-align: center; padding: 0 120px; }
+.fmv-menu-title:empty { display: none; }
+.fmv-menu-items { display: flex; flex-direction: column; align-items: center; gap: var(--fmv-choices-gap, 18px); }
+
+/* ── Clues on close-ups: they glow when the mouse (or magnifying glass) finds them ── */
+.fmv-marks { position: absolute; inset: 0; pointer-events: none; }
+.fmv-lens { overflow: hidden; }
+.fmv-lens-marks { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.fmv-mark {
+  position: absolute;
+  border-radius: 14px;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  background: color-mix(in srgb, var(--fmv-glow, #ffee88) 16%, transparent);
+  box-shadow: 0 0 0 3px var(--fmv-glow, #ffee88), 0 0 calc(var(--fmv-glow-size, 6px) * 4) var(--fmv-glow, #ffee88);
+}
+.fmv-mark.lit { opacity: 1; }
+
+/* ── Video wall ── */
+.fmv-wall {
+  position: absolute;
+  inset: 0;
+  padding: var(--w-pad, 60px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.fmv-wall.tiles .fmv-wall-inner {
+  width: var(--w-size, 90%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--w-gap, 24px);
+}
+.fmv-wall.tiles .fmv-tile {
+  flex: 0 0 calc((100% - (var(--w-cols) - 1) * var(--w-gap)) / var(--w-cols));
+  aspect-ratio: var(--w-aspect, 16 / 9);
+}
+.fmv-wall.grid .fmv-wall-inner {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(var(--w-cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--w-rows), minmax(0, 1fr));
+  gap: var(--w-gap, 24px);
+}
+.fmv-tile {
+  position: relative;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  border-radius: var(--w-radius, 8px);
+  background: #000;
+  cursor: pointer;
+  font: inherit;
+  color: #fff;
+  transition: box-shadow 0.35s ease;
+}
+.fmv-tile-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--w-fit, cover);
+  filter: brightness(var(--w-dim, 0.45)) grayscale(var(--w-grey, 1));
+  transform: scale(1);
+  transition: filter 0.4s ease, transform 0.6s cubic-bezier(.22,.61,.36,1);
+}
+.fmv-tile:hover .fmv-tile-media,
+.fmv-tile:focus-visible .fmv-tile-media {
+  filter: none;
+  transform: scale(var(--w-zoom, 1.06));
+}
+.fmv-tile:hover, .fmv-tile:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--fmv-glow, #ffee88), 0 0 calc(var(--fmv-glow-size, 6px) * 3) var(--fmv-glow, #ffee88);
+}
+.fmv-tile-label {
+  display: none;
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  padding: 40px 20px 16px;
+  font-size: 30px;
+  text-align: left;
+  background: linear-gradient(transparent, rgba(0,0,0,0.75));
+  pointer-events: none;
+}
+.fmv-wall.labelled .fmv-tile-label { display: block; }
+
+/* ── Subtitles ── */
+.fmv-subs {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  display: none;
+  text-align: center;
+  white-space: pre-line;
+  font: 500 var(--fmv-subs-size, 40px)/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #fff;
+  pointer-events: none;
+  z-index: 6;
+}
+.fmv-subs.on { display: block; }
+.fmv-subs.bottom { bottom: var(--fmv-subs-offset, 60px); }
+.fmv-subs.top    { top: var(--fmv-subs-offset, 60px); }
+.fmv-subs.box span {
+  padding: 4px 16px;
+  background: rgba(0,0,0,0.75);
+  border-radius: 6px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.fmv-subs.outline span {
+  text-shadow: 0 0 4px #000, 0 0 4px #000, 2px 2px 2px #000, -2px -2px 2px #000, 2px -2px 2px #000, -2px 2px 2px #000;
+}

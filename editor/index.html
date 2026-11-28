@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; style-src 'self' file: 'unsafe-inline'">
+<title>FMV Studio</title>
+<link rel="stylesheet" href="css/editor.css">
+</head>
+<body>
+
+<header id="topbar">
+  <div class="brand">FMV Studio</div>
+  <div id="projectTitle" class="project-title"></div>
+  <span id="saveStatus" class="save-status"></span>
+  <div class="spacer"></div>
+  <button id="btnAddScene" title="Add a new scene">+ Scene ▾</button>
+  <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
+  <button id="btnProject" title="Title, variables and the look of the choice buttons">Project settings</button>
+  <button id="btnExport" title="Make a version of your game to share">Export game</button>
+  <button id="btnPlay" class="primary" title="Play the whole game from the start">▶ Play</button>
+</header>
+
+<main id="workspace">
+  <div id="graphArea">
+    <canvas id="graph"></canvas>
+    <div class="graph-tools">
+      <button id="btnZoomOut" title="Zoom out">−</button>
+      <button id="btnZoomIn" title="Zoom in">+</button>
+      <button id="btnFit" title="Fit everything in view">Fit</button>
+    </div>
+    <div class="legend">
+      <span><i class="line choice"></i>choice</span>
+      <span><i class="line timer"></i>time runs out</span>
+      <span><i class="line end"></i>video ends</span>
+      <span><i class="line logic"></i>logic</span>
+    </div>
+
+    <div id="stageView" hidden>
+      <div class="stage-bar">
+        <button id="stageBack">← Story map</button>
+        <strong id="stageTitle"></strong>
+        <div class="spacer"></div>
+        <button id="stageAddPicture" title="Lay a picture over the background that the player can click">+ Picture…</button>
+        <button id="stageAddArea" title="An invisible area the player can click">+ Clickable area</button>
+      </div>
+      <div id="stageFit" class="stage-fit">
+        <div id="stageCanvas" class="stage-canvas">
+          <div id="stageBg"></div>
+          <div id="stageLayer"></div>
+          <div id="stageEmpty" class="stage-empty">
+            <p>Start with a background.</p>
+            <button id="stageChooseBg" class="primary">Choose a background…</button>
+            <p class="small">or drop a picture here</p>
+          </div>
+        </div>
+      </div>
+      <div class="stage-hint">Drag to move · drag a corner to resize · arrow keys to nudge · drop pictures here to add them · Esc to go back</div>
+    </div>
+  </div>
+
+  <div id="resizer" title="Drag to resize"></div>
+
+  <aside id="side">
+    <div id="preview">
+      <iframe id="previewFrame" title="Game preview"></iframe>
+      <div class="preview-tools">
+        <button id="previewRestart" title="Play this scene again from the beginning">Restart scene</button>
+        <button id="previewReveal" title="Show the choices now, without waiting">Show choices</button>
+        <div class="spacer"></div>
+        <button id="previewMute"></button>
+        <button id="previewClose" class="only-full">Close (Esc)</button>
+      </div>
+    </div>
+    <div id="inspector"></div>
+  </aside>
+</main>
+
+<div id="contextMenu" class="menu" hidden></div>
+<div id="toast" class="toast" hidden></div>
+
+<div id="exportDialog" class="welcome" hidden>
+  <div class="welcome-card export-card">
+    <button id="exportClose" class="icon welcome-close" title="Cancel">×</button>
+    <h1>Export your game</h1>
+    <p class="tagline">Your project stays as it is, so you can keep working on it.</p>
+    <button id="exportWeb" class="export-option">
+      <strong>For the web</strong>
+      <span>A folder to upload to itch.io or open in a browser. Small, and plays on any computer.</span>
+    </button>
+    <button id="exportDesktop" class="export-option">
+      <strong id="exportDesktopTitle">As an app</strong>
+      <span id="exportDesktopText"></span>
+    </button>
+  </div>
+</div>
+
+<div id="welcome" class="welcome">
+  <div class="welcome-card">
+    <button id="welcomeClose" class="icon welcome-close" title="Back to the project" hidden>×</button>
+    <h1>FMV Studio</h1>
+    <p class="tagline">Make interactive films and full-motion-video games.</p>
+    <p id="appVersion" class="version"></p>
+
+    <h2>Start a new game</h2>
+    <div class="new-row">
+      <input id="newName" type="text" placeholder="Name of your game" maxlength="80">
+      <button id="btnNew" class="primary">Create…</button>
+    </div>
+    <p class="hint">You’ll be asked where to keep it. FMV Studio makes a folder there for your game and its videos.</p>
+
+    <h2>Carry on with a game</h2>
+    <button id="btnOpen">Open a project…</button>
+    <div id="recentsBlock" hidden>
+      <div id="recents" class="recents"></div>
+    </div>
+  </div>
+</div>
+
+<script src="js/store.js"></script>
+<script src="js/graph.js"></script>
+<script src="js/stage.js"></script>
+<script src="js/inspector.js"></script>
+<script src="js/preview.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

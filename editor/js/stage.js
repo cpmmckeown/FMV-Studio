@@ -1,0 +1,314 @@
+/**
+ * FMV Studio — Stage
+ *
+ * Where a point-and-click scene is arranged: the background at full
+ * size with its hotspots laid over it, ready to drag about. Takes over
+ * the middle of the window from the story map while store.view is 'stage'.
+ *
+ *   drag a hotspot      move it          arrow keys   nudge (Shift = 10)
+ *   drag a corner       resize it        [ and ]      send back / bring forward
+ *   Shift + corner      free / locked proportions     Delete   remove
+ *   drop pictures       new hotspots
+ */
+
+window.Studio = window.Studio || {};
+
+window.Studio.stage = (() => {
+
+  const store = () => window.Studio.store;
+  const W = 1920, H = 1080;
+  const $ = id => document.getElementById(id);
+
+  let scale = 1;
+  let drag = null;      // { type: 'move' | 'resize', hs, start, sx, sy, corner, moved }
+  let bgKey = '';
+
+  function init() {
+    new ResizeObserver(fit).observe($('stageFit'));
+
+    $('stageBack').addEventListener('click', () => store().setView('map'));
+    $('stageAddPicture').addEventListener('click', () => choosePicture(scene()));
+    $('stageAddArea').addEventListener('click', () => addArea(scene()));
+    $('stageChooseBg').addEventListener('click', chooseBackground);
+
+    $('stageCanvas').addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+
+    const fitEl = $('stageFit');
+    fitEl.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    fitEl.addEventListener('drop', onDrop);
+
+    store().on(kind => { if (kind !== 'status') render(); });
+  }
+
+  const scene = () => store().scene(store().selected);
+  const mediaUrl = file => store().baseUrl + file.split('/').map(encodeURIComponent).join('/');
+
+  function fit() {
+    const box = $('stageFit');
+    const w = box.clientWidth - 48, h = box.clientHeight - 48;
+    if (w <= 0 || h <= 0) return;
+    scale = Math.min(w / W, h / H);
+    const c = $('stageCanvas');
+    c.style.transform = `translate(${(box.clientWidth - W * scale) / 2}px, ${(box.clientHeight - H * scale) / 2}px) scale(${scale})`;
+    c.style.setProperty('--inv', 1 / scale);   // lets outlines and handles stay the same size on screen
+  }
+
+  // ── Rendering ────────────────────────────────────────────────
+  function render() {
+    const st = store();
+    const s = scene();
+    const active = !!st.game && st.view === 'stage' && !!s;
+    $('stageView').hidden = !active;
+    $('graphArea').classList.toggle('staging', active);
+    if (!active) { bgKey = ''; $('stageBg').innerHTML = ''; return; }
+
+    $('stageTitle').textContent = s.name;
+    fit();
+    renderBackground(s);
+    if (!drag) renderHotspots(s);
+  }
+
+  function renderBackground(s) {
+    const m = s.media;
+    const key = [s.id, m.type, m.file, m.fit].join('|');
+    $('stageEmpty').hidden = !!m.file;
+    if (key === bgKey) return;
+    bgKey = key;
+    const box = $('stageBg');
+    box.innerHTML = '';
+    if (!m.file) return;
+    const el = document.createElement(m.type === 'video' ? 'video' : 'img');
+    if (m.type === 'video') { el.muted = true; el.loop = true; el.autoplay = true; }
+    el.draggable = false;
+    el.style.objectFit = m.fit || 'cover';
+    el.src = mediaUrl(m.file);
+    box.appendChild(el);
+  }
+
+  function renderHotspots(s) {
+    const layer = $('stageLayer');
+    const selected = store().selectedHotspot;
+    layer.innerHTML = '';
+    s.hotspots.forEach(hs => {
+      const el = document.createElement('div');
+      el.className = 'hs' + (hs.image ? '' : ' area') + (hs.id === selected ? ' selected' : '');
+      el.dataset.id = hs.id;
+      place(el, hs);
+      if (hs.image) {
+        const img = document.createElement('img');
+        img.draggable = false;
+        img.src = mediaUrl(hs.image);
+        el.appendChild(img);
+      }
+      const tag = document.createElement('span');
+      tag.className = 'hs-name';
+      tag.textContent = hs.name || 'Hotspot';
+      el.appendChild(tag);
+      if (hs.id === selected) {
+        ['nw', 'ne', 'sw', 'se'].forEach(corner => {
+          const handle = document.createElement('i');
+          handle.className = 'hs-handle ' + corner;
+          handle.dataset.corner = corner;
+          el.appendChild(handle);
+        });
+      }
+      layer.appendChild(el);
+    });
+  }
+
+  function place(el, hs) {
+    el.style.left   = hs.x + 'px';
+    el.style.top    = hs.y + 'px';
+    el.style.width  = hs.w + 'px';
+    el.style.height = hs.h + 'px';
+  }
+
+  // ── Mouse ────────────────────────────────────────────────────
+  function onDown(e) {
+    if (e.button !== 0) return;
+    const st = store();
+    const el = e.target.closest('.hs');
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    if (!el) { st.selectHotspot(null); return; }
+    e.preventDefault();
+    st.selectHotspot(el.dataset.id);
+    const hs = st.hotspot(el.dataset.id);
+    drag = {
+      type: e.target.dataset.corner ? 'resize' : 'move',
+      corner: e.target.dataset.corner || '',
+      hs, sx: e.clientX, sy: e.clientY, moved: false,
+      start: { x: hs.x, y: hs.y, w: hs.w, h: hs.h },
+    };
+    document.body.classList.add('dragging');   // lets the mouse-up through even over the preview
+  }
+
+  function onMove(e) {
+    if (!drag) return;
+    if (e.buttons === 0) { onUp(); return; }   // the mouse-up was swallowed (released over the preview)
+    const { hs, start, corner } = drag;
+    const dx = (e.clientX - drag.sx) / scale;
+    const dy = (e.clientY - drag.sy) / scale;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 2) return;
+    drag.moved = true;
+
+    if (drag.type === 'move') {
+      hs.x = Math.round(start.x + dx);
+      hs.y = Math.round(start.y + dy);
+    } else {
+      const west = corner.includes('w'), north = corner.includes('n');
+      let w = Math.max(10, start.w + (west ? -dx : dx));
+      let h = Math.max(10, start.h + (north ? -dy : dy));
+      // Pictures keep their proportions and areas resize freely; Shift swaps that.
+      if (!!hs.image !== e.shiftKey) {
+        const ratio = start.w / start.h;
+        if (w / h > ratio) h = w / ratio; else w = h * ratio;
+      }
+      hs.w = Math.round(w);
+      hs.h = Math.round(h);
+      hs.x = west  ? start.x + start.w - hs.w : start.x;   // the opposite corner stays put
+      hs.y = north ? start.y + start.h - hs.h : start.y;
+    }
+    const el = $('stageLayer').querySelector(`[data-id="${hs.id}"]`);
+    if (el) place(el, hs);
+    store().touch('edit');
+  }
+
+  function onUp() {
+    if (!drag) return;
+    const moved = drag.moved;
+    drag = null;
+    document.body.classList.remove('dragging');
+    if (moved) store().commit('edit');
+  }
+
+  // ── Keyboard (called by app.js; returns true if the key was used) ──
+  function onKey(e) {
+    const st = store();
+    if (st.view !== 'stage') return false;
+    const s = scene();
+    const hs = st.hotspot(st.selectedHotspot);
+    if (e.key === 'Escape') {
+      if (hs) st.selectHotspot(null); else st.setView('map');
+      return true;
+    }
+    if (!hs) return e.key === 'Delete' || e.key === 'Backspace';   // never delete the whole scene from here
+    const step = e.shiftKey ? 10 : 1;
+    const nudge = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (nudge) {
+      hs.x += nudge[0];
+      hs.y += nudge[1];
+      st.commit('edit');
+      return true;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') { removeHotspot(hs.id); return true; }
+    if (e.key === '[' || e.key === ']') {
+      const i = s.hotspots.indexOf(hs), j = i + (e.key === ']' ? 1 : -1);
+      if (j >= 0 && j < s.hotspots.length) {
+        [s.hotspots[i], s.hotspots[j]] = [s.hotspots[j], s.hotspots[i]];
+        st.commit('structure');
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // ── Adding and removing ──────────────────────────────────────
+  function imageSize(file) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload  = () => resolve({ w: img.naturalWidth || 300, h: img.naturalHeight || 300 });
+      img.onerror = () => resolve({ w: 300, h: 300 });
+      img.src = mediaUrl(file);
+    });
+  }
+
+  /** Size a hotspot to its picture's own pixels (shrunk if it's bigger than the screen). */
+  async function useRealSize(hs) {
+    const size = await imageSize(hs.image);
+    const shrink = Math.min(1, W / size.w, H / size.h);
+    hs.w = Math.round(size.w * shrink);
+    hs.h = Math.round(size.h * shrink);
+  }
+
+  async function addPicture(s, file, name, cx, cy) {
+    const st = store();
+    const hs = st.addHotspot(s, name);
+    hs.image = file;
+    await useRealSize(hs);
+    if (cx != null) {
+      hs.x = Math.round(cx - hs.w / 2);
+      hs.y = Math.round(cy - hs.h / 2);
+    }
+    hs.x = Math.max(0, Math.min(W - hs.w, hs.x));
+    hs.y = Math.max(0, Math.min(H - hs.h, hs.y));
+    return hs;
+  }
+
+  const nameOf = file => file.split('/').pop().replace(/\.[^.]+$/, '');
+
+  async function choosePicture(s) {
+    const st = store();
+    if (!s) return;
+    const file = await window.studio.chooseMedia(st.dir, 'image');
+    if (!file) return;
+    const hs = await addPicture(s, file, nameOf(file));
+    finishAdd(s, hs);
+  }
+
+  function addArea(s) {
+    if (!s) return;
+    finishAdd(s, store().addHotspot(s, 'Area ' + (s.hotspots.length + 1)));
+  }
+
+  function finishAdd(s, hs) {
+    const st = store();
+    st.setView('stage', s.id);
+    st.selectHotspot(hs.id);
+    st.commit('structure');
+  }
+
+  function removeHotspot(id) {
+    const st = store();
+    const s = scene();
+    if (!s) return;
+    s.hotspots = s.hotspots.filter(h => h.id !== id);
+    st.selectHotspot(null);
+    st.commit('structure');
+  }
+
+  async function chooseBackground() {
+    const st = store();
+    const s = scene();
+    const file = await window.studio.chooseMedia(st.dir, s.media.type === 'video' ? 'video' : 'image');
+    if (!file) return;
+    s.media.file = file;
+    st.commit('structure');
+  }
+
+  async function onDrop(e) {
+    e.preventDefault();
+    const st = store();
+    const s = scene();
+    if (!s || !window.studio) return;
+    const paths = [...e.dataTransfer.files].map(f => window.studio.pathForFile(f)).filter(Boolean);
+    const images = (await window.studio.importMedia(st.dir, paths)).filter(m => m.kind === 'image');
+    if (!images.length) { window.Studio.app.toast('Drop picture files here to add them as hotspots.'); return; }
+
+    if (!s.media.file) {   // nothing on the stage yet: the first picture becomes the background
+      s.media.type = 'image';
+      s.media.file = images.shift().file;
+    }
+    const r = $('stageCanvas').getBoundingClientRect();
+    const cx = (e.clientX - r.left) / scale, cy = (e.clientY - r.top) / scale;
+    let last = null;
+    for (let i = 0; i < images.length; i++) {
+      last = await addPicture(s, images[i].file, images[i].name, cx + i * 40, cy + i * 40);
+    }
+    if (last) st.selectHotspot(last.id);
+    st.commit('structure');
+  }
+
+  return { init, onKey, choosePicture, addArea, removeHotspot, useRealSize };
+})();

@@ -1,0 +1,1103 @@
+/**
+ * FMV Studio — Inspector
+ *
+ * The form on the right. Depending on what's selected it shows:
+ *   a hotspot            (when one is selected on the stage)
+ *   a video scene
+ *   a point-and-click scene
+ *   a close-up
+ *   a questions (deduction) scene
+ *   a logic scene
+ *   the project settings (when nothing is selected)
+ *
+ * The form is rebuilt from the store on 'select', 'structure', 'reset'
+ * and 'load'. It is deliberately NOT rebuilt on 'edit', so typing in
+ * a field never loses focus.
+ */
+
+window.Studio = window.Studio || {};
+
+window.Studio.inspector = (() => {
+
+  const store = () => window.Studio.store;
+  let root;
+  let positionInputs = null;   // the hotspot form's X/Y/W/H boxes, kept in step while dragging on the stage
+  let byKeyboard = false;      // was the form last used with the keyboard rather than the mouse?
+  let cluePage = null;         // the close-up picture whose clues are open for editing
+  let clueId = null;           // the clue selected on it
+  let formScene = null;        // the scene the form was last built for
+
+  const OPS = [['is', 'is'], ['isnt', 'is not'], ['gt', 'is more than'], ['lt', 'is less than'],
+               ['gte', 'is at least'], ['lte', 'is at most']];
+  const ITEM_OPS = [['has', 'is being carried'], ['hasnt', 'is not being carried'],
+                    ['found', 'has been picked up'], ['notfound', 'has not been picked up yet']];
+  const ACTIONS = {
+    goto:    'Go to a scene',
+    give:    'Give the player an item',
+    take:    'Take an item away',
+    message: 'Show a message',
+    set:     'Change a variable',
+    sound:   'Play a sound',
+    next:    'Show the next picture',
+    if:      'If… otherwise… (check something first)',
+    close:   'Close the close-up',
+  };
+  const TRANSITIONS = [['cut', 'Cut (instant)'], ['fade', 'Fade through black'], ['cross', 'Crossfade']];
+
+  function init() {
+    root = document.getElementById('inspector');
+    root.addEventListener('keydown',   () => { byKeyboard = true; });
+    root.addEventListener('mousedown', () => { byKeyboard = false; });
+    store().on(kind => {
+      if (kind === 'select' || kind === 'structure' || kind === 'reset' || kind === 'load') render();
+      else if (kind === 'edit') syncPosition();
+    });
+  }
+
+  function render() {
+    const st = store();
+    if (!st.game) return;
+    const scroll = root.scrollTop;
+    const scene = st.scene(st.selected);
+    const hotspot = st.hotspot(st.selectedHotspot);
+
+    // Rebuilding the form throws away keyboard focus. When someone is working through
+    // the form with the keyboard, put focus back on the control in the same position.
+    const controls = () => [...root.querySelectorAll('input, select, button')];
+    const active = document.activeElement;
+    const at = byKeyboard && root.contains(active) ? controls().indexOf(active) : -1;
+
+    positionInputs = null;
+    if (formScene !== st.selected) { cluePage = null; clueId = null; formScene = st.selected; }
+    root.innerHTML = '';
+    const form = (
+      hotspot ? hotspotForm(scene, hotspot)
+      : !scene ? projectForm()
+      : scene.type === 'hotspots' ? placeForm(scene)
+      : scene.type === 'closeup' ? closeupForm(scene)
+      : scene.type === 'deduction' ? deductionForm(scene)
+      : scene.type === 'logic' ? logicForm(scene)
+      : scene.type === 'gallery' ? wallForm(scene)
+      : sceneForm(scene));
+    root.append(...form.filter(part => part != null && part !== false));   // append() would print a null as the word "null"
+    root.scrollTop = scroll;
+
+    const again = at >= 0 ? controls()[at] : null;
+    if (again && again.tagName === active.tagName) again.focus();
+  }
+
+  function syncPosition() {
+    const hs = store().hotspot(store().selectedHotspot);
+    if (!hs || !positionInputs) return;
+    Object.entries(positionInputs).forEach(([k, input]) => {
+      if (input !== document.activeElement) input.value = hs[k];
+    });
+  }
+
+  // ── Small DOM helpers ────────────────────────────────────────
+  function h(tag, props, ...children) {
+    const e = document.createElement(tag);
+    Object.entries(props || {}).forEach(([k, v]) => {
+      if (k === 'class') e.className = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (v === true) e.setAttribute(k, '');
+      else if (v !== false && v != null) e.setAttribute(k, v);
+    });
+    children.flat().forEach(c => { if (c != null && c !== false) e.append(c); });
+    return e;
+  }
+
+  const section = (title, ...children) => h('section', { class: 'group' }, h('h3', null, title), ...children);
+  const row     = (label, ...children) => h('label', { class: 'row' }, h('span', { class: 'row-label' }, label), ...children);
+  const hint    = text => h('p', { class: 'hint' }, text);
+
+  /** Text box. Updates the preview as you type; adds one undo step when you leave the field. */
+  function textInput(value, set, props) {
+    return h('input', Object.assign({
+      type: 'text', value: value == null ? '' : value,
+      oninput:  e => { set(e.target.value); store().touch('edit'); },
+      onchange: () => store().commit('edit'),
+    }, props));
+  }
+
+  function numberInput(value, set, props) {
+    return h('input', Object.assign({
+      type: 'number', value,
+      oninput:  e => { set(Number(e.target.value) || 0); store().touch('edit'); },
+      onchange: () => store().commit('edit'),
+    }, props));
+  }
+
+  function slider(value, min, max, step, set) {
+    return h('input', {
+      type: 'range', min, max, step, value,
+      oninput:  e => { set(Number(e.target.value)); store().touch('edit'); },
+      onchange: () => store().commit('edit'),
+    });
+  }
+
+  function colour(value, set) {
+    return h('input', {
+      type: 'color', value,
+      oninput:  e => { set(e.target.value); store().touch('edit'); },
+      onchange: () => store().commit('edit'),
+    });
+  }
+
+  /** Dropdown. `kind` is 'structure' when the choice changes which fields are shown. */
+  function select(options, value, set, kind, props) {
+    const s = h('select', Object.assign({
+      onchange: e => { set(e.target.value); store().commit(kind || 'edit'); },
+    }, props), options.map(([v, label]) => h('option', { value: v }, label)));
+    s.value = value;
+    return s;
+  }
+
+  function checkbox(label, value, set, kind) {
+    return h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: !!value, onchange: e => { set(e.target.checked); store().commit(kind || 'edit'); } }),
+      label);
+  }
+
+  function segmented(options, value, set) {
+    return h('div', { class: 'segmented' }, options.map(([v, label]) =>
+      h('button', { class: v === value ? 'on' : '', onclick: () => { set(v); store().commit('structure'); } }, label)));
+  }
+
+  const iconButton = (label, title, onclick) => h('button', { class: 'icon', title, onclick }, label);
+
+  /** ↑ ↓ × buttons for an entry in a list. */
+  function listButtons(list, i, removeTitle) {
+    return [
+      iconButton('↑', 'Move up', () => move(list, i, -1)),
+      iconButton('↓', 'Move down', () => move(list, i, 1)),
+      iconButton('×', removeTitle, () => { list.splice(i, 1); store().commit('structure'); }),
+    ];
+  }
+
+  function move(list, i, delta) {
+    const j = i + delta;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    store().commit('structure');
+  }
+
+  /** "Go to" dropdown listing every scene, plus a shortcut to make a new one. */
+  function sceneSelect(from, value, set) {
+    const st = store();
+    const options = [['', '— nowhere yet —']]
+      .concat(st.game.scenes.map(s => [s.id, s.name]))
+      .concat([['__new', '＋ New scene…']]);
+    const s = h('select', {
+      class: value ? '' : 'unset',
+      onchange: e => {
+        let v = e.target.value;
+        if (v === '__new') {
+          const G = window.Studio.graph;
+          v = st.addScene(from.x + G.NODE_W + 120, from.y + from.choices.length * 40).id;
+        }
+        set(v);
+        st.commit('structure');
+      },
+    }, options.map(([v, label]) => h('option', { value: v }, label)));
+    s.value = value || '';
+    return s;
+  }
+
+  /** Item dropdown. "New item" borrows the name and picture of whatever it's being made from. */
+  function itemSelect(value, set, defaults) {
+    const st = store();
+    const options = [['', '— choose an item —']]
+      .concat(st.game.items.map(i => [i.id, i.name]))
+      .concat([['__new', '＋ New item…']]);
+    const s = h('select', {
+      class: value ? '' : 'unset',
+      onchange: e => {
+        let v = e.target.value;
+        if (v === '__new') {
+          v = st.addItem(defaults && defaults.name, defaults && defaults.image).id;
+          window.Studio.app.toast('Item created. Change its name, picture and description in Project settings.');
+        }
+        set(v);
+        st.commit('structure');
+      },
+    }, options.map(([v, label]) => h('option', { value: v }, label)));
+    s.value = value || '';
+    return s;
+  }
+
+  function filePicker(kind, file, set, opts) {
+    const st = store();
+    const o = opts || {};
+    const what = kind === 'audio' ? 'sound' : kind === 'image' ? 'picture' : kind === 'subtitles' ? 'subtitles' : kind;
+    const name = file ? file.split('/').pop() : '';
+    return h('div', { class: 'file' },
+      h('span', { class: 'file-name' + (file || o.optional ? '' : ' empty'), title: file }, name || o.empty || `No ${what} chosen`),
+      h('button', {
+        onclick: async () => {
+          const picked = await window.studio.chooseMedia(st.dir, kind);
+          if (!picked) return;
+          await set(picked);
+          st.commit('structure');
+        },
+      }, file ? 'Change…' : 'Choose…'),
+      file && o.optional ? iconButton('×', 'Remove', () => { set(''); st.commit('structure'); }) : null);
+  }
+
+  /** Value field that matches a variable's type. */
+  function valueInput(variable, value, set) {
+    if (variable && variable.type === 'flag') {
+      return select([['true', 'yes'], ['false', 'no']], String(value === true || value === 'true'), v => set(v === 'true'));
+    }
+    if (variable && variable.type === 'number') return numberInput(Number(value) || 0, set, { class: 'small' });
+    return textInput(value, set, { class: 'small', placeholder: 'value' });
+  }
+
+  const variableOptions = () => store().game.variables.map(v => [v.id, v.name]);
+  const variable = id => store().game.variables.find(v => v.id === id);
+
+  // ── Conditions ───────────────────────────────────────────────
+  // Shared by choices, actions and hotspots: anything with a `.condition`.
+  function conditionEditor(holder, label, addLabel) {
+    const st = store();
+    const g = st.game;
+    const cond = holder.condition;
+    const subjectFor = key => {
+      const id = key.slice(2);
+      if (key[0] === 'i') return { item: id, op: 'has' };
+      return { variable: id, op: 'is', value: variable(id).value };
+    };
+
+    if (!cond) {
+      if (!g.variables.length && !g.items.length) return null;
+      return h('button', { class: 'link', onclick: () => {
+        holder.condition = subjectFor(g.variables.length ? 'v:' + g.variables[0].id : 'i:' + g.items[0].id);
+        st.commit('structure');
+      } }, addLabel || '+ Only if…');
+    }
+
+    const subjects = g.variables.map(v => ['v:' + v.id, v.name]).concat(g.items.map(i => ['i:' + i.id, 'item: ' + i.name]));
+    const v = variable(cond.variable);
+    return h('div', { class: 'cond' },
+      h('span', { class: 'row-label' }, label || 'Only if'),
+      select(subjects, cond.item ? 'i:' + cond.item : 'v:' + cond.variable, key => { holder.condition = subjectFor(key); }, 'structure'),
+      cond.item
+        ? select(ITEM_OPS, cond.op, val => { cond.op = val; }, 'edit', { class: 'span2' })
+        : select(v && v.type !== 'number' ? OPS.slice(0, 2) : OPS, cond.op, val => { cond.op = val; }),
+      cond.item ? null : valueInput(v, cond.value, val => { cond.value = val; }),
+      iconButton('×', 'Remove this condition', () => { holder.condition = null; st.commit('structure'); }));
+  }
+
+  // ── Actions ──────────────────────────────────────────────────
+  // Shared by "when this scene starts" and a hotspot's "when clicked".
+  function actionList(scene, list, types, defaults) {
+    const st = store();
+    const cards = list.map((a, i) => h('div', { class: 'card action' },
+      h('div', { class: 'card-row' },
+        select(types.map(t => [t, ACTIONS[t]]), a.type, type => {
+          list[i] = Object.assign(st.emptyAction(type), { id: a.id, condition: a.condition });
+        }, 'structure'),
+        ...listButtons(list, i, 'Remove this action')),
+      ...actionFields(scene, a, defaults, types),
+      a.type === 'if' ? null : conditionEditor(a)));
+
+    const add = h('select', { class: 'add', onchange: e => {
+      list.push(st.emptyAction(e.target.value));
+      st.commit('structure');
+    } }, h('option', { value: '' }, '+ Add an action…'), types.map(t => h('option', { value: t }, ACTIONS[t])));
+
+    return [...cards, add];
+  }
+
+  function actionFields(scene, a, defaults, types) {
+    const st = store();
+    switch (a.type) {
+      case 'if': {
+        const test = conditionEditor({ get condition() { return a.test; }, set condition(v) { a.test = v; } }, 'If', '+ Choose what to check…');
+        return [
+          test || hint('Make a variable or an item first, so there’s something to check.'),
+          h('div', { class: 'branch' }, h('span', { class: 'branch-label' }, 'Then'), ...actionList(scene, a.then, types, defaults)),
+          h('div', { class: 'branch' }, h('span', { class: 'branch-label' }, 'Otherwise'), ...actionList(scene, a.else, types, defaults)),
+        ];
+      }
+      case 'goto':
+        return [row('Scene', sceneSelect(scene, a.target, v => { a.target = v; }))];
+      case 'give':
+        return [
+          row('Item', itemSelect(a.item, v => { a.item = v; }, defaults)),
+          textInput(a.already, v => { a.already = v; }, { placeholder: 'What to say if they already took it (optional)' }),
+        ];
+      case 'take':
+        return [row('Item', itemSelect(a.item, v => { a.item = v; }, defaults))];
+      case 'message':
+        return [textInput(a.text, v => { a.text = v; }, { placeholder: 'What the player is told' })];
+      case 'sound':
+        return [filePicker('audio', a.file, v => { a.file = v; })];
+      case 'next':
+      case 'close':
+        return [];
+      default: {
+        if (!st.game.variables.length) return [hint('There are no variables yet. Create one in Project settings.')];
+        const v = variable(a.variable);
+        const ops = v && v.type === 'number' ? [['set', 'set to'], ['add', 'add'], ['subtract', 'subtract']] : [['set', 'set to']];
+        return [h('div', { class: 'cond three' },
+          select(variableOptions(), a.variable, val => { a.variable = val; a.op = 'set'; a.value = variable(val).value; }, 'structure'),
+          select(ops, a.op, val => { a.op = val; }),
+          valueInput(v, a.value, val => { a.value = val; }))];
+      }
+    }
+  }
+
+  // ── Sections shared by both scene types ──────────────────────
+  function head(s, label) {
+    const st = store();
+    const problems = st.problems(s);
+    return [
+      h('div', { class: 'inspector-head' },
+        h('span', { class: 'eyebrow' }, label),
+        st.game.startScene === s.id
+          ? h('span', { class: 'tag' }, 'Start scene')
+          : h('button', { class: 'link', onclick: () => { st.game.startScene = s.id; st.commit('structure'); } }, 'Make start scene')),
+      textInput(s.name, v => { s.name = v; }, { class: 'title-input', placeholder: 'Scene name' }),
+      problems.length ? h('ul', { class: 'problems' }, problems.map(p => h('li', null, p))) : null,
+    ];
+  }
+
+  function foot(s) {
+    return h('div', { class: 'inspector-foot' },
+      h('button', { onclick: () => window.Studio.graph.duplicate(s.id) }, 'Duplicate scene'),
+      h('button', { class: 'danger', onclick: () => window.Studio.graph.removeScene(s.id) }, 'Delete scene'));
+  }
+
+  const fillCheck = m => checkbox('Fill the screen (crops the edges)', m.fit === 'cover', v => { m.fit = v ? 'cover' : 'contain'; });
+
+  function musicSection(s) {
+    const mu = s.music;
+    return section('Music',
+      select([['continue', 'Keep playing whatever is already on'], ['play', 'Play a track'], ['stop', 'Stop the music']],
+        mu.action, v => { mu.action = v; }, 'structure'),
+      mu.action === 'play' ? filePicker('audio', mu.file, v => { mu.file = v; }) : null,
+      mu.action === 'play' ? h('div', { class: 'checks' }, checkbox('Loop', mu.loop, v => { mu.loop = v; })) : null,
+      mu.action === 'play' ? row('Volume', slider(mu.volume, 0, 1, 0.05, v => { mu.volume = v; })) : null);
+  }
+
+  function transitionRows(tr, isScene) {
+    const options = isScene ? [['default', 'The project’s usual way']].concat(TRANSITIONS) : TRANSITIONS;
+    const timed = tr.type === 'fade' || tr.type === 'cross';
+    return [
+      select(options, tr.type, v => { tr.type = v; }, 'structure'),
+      timed ? row('Seconds', numberInput(tr.seconds, v => { tr.seconds = Math.max(0, v); }, { min: 0, max: 10, step: 0.1, class: 'small' })) : null,
+    ];
+  }
+
+  const arrivingSection = s => section('How this scene appears', ...transitionRows(s.transition, true));
+
+  function inventorySection(s) {
+    const st = store();
+    return section('Inventory',
+      checkbox('Show the inventory button in this scene', s.inventory !== false, v => { s.inventory = v; }),
+      st.game.items.length ? null : hint('The button appears once the game has at least one item. Items are made in Project settings, or from a hotspot’s “Give the player an item” action.'));
+  }
+
+  /** "Using items here": what happens when the player picks an item from their inventory in this scene. */
+  function usesSection(s) {
+    const st = store();
+    const types = s.type === 'closeup'
+      ? ['next', 'close', 'take', 'give', 'message', 'set', 'sound', 'goto', 'if']
+      : ['take', 'give', 'message', 'set', 'sound', 'goto', 'if'];
+    const rules = s.uses.map((u, i) => h('div', { class: 'card rule' },
+      h('div', { class: 'card-row' },
+        itemSelect(u.item, v => { u.item = v; }),
+        iconButton('×', 'Remove this rule', () => { s.uses.splice(i, 1); st.commit('structure'); })),
+      ...actionList(s, u.actions, types)));
+    return section('Using items here',
+      ...rules,
+      h('button', { class: 'add', onclick: () => {
+        s.uses.push({ id: st.uid('use'), item: st.game.items[0] ? st.game.items[0].id : '', actions: [] });
+        st.commit('structure');
+      } }, '+ When the player uses an item…'),
+      hint('The player opens their inventory and clicks an item. If there’s a rule for that item here, it happens instead of the item’s usual close-up or description.'));
+  }
+
+  const startSection = s => section('When this scene starts',
+    ...actionList(s, s.actions, ['set', 'give', 'take', 'message', 'sound', 'if']));
+
+  // ── Video scene ──────────────────────────────────────────────
+  function sceneForm(s) {
+    return [
+      ...head(s, 'Video scene'),
+      mediaSection(s),
+      choicesSection(s),
+      timerSection(s),
+      musicSection(s),
+      startSection(s),
+      arrivingSection(s),
+      foot(s),
+    ];
+  }
+
+  /** Load a subtitles file into the scene. The lines are kept in the project, so exports need no extra files. */
+  async function loadSubtitles(s, file) {
+    const st = store();
+    s.subtitles.file = file;
+    s.subtitles.cues = [];
+    if (!file) return;
+    try {
+      s.subtitles.cues = st.parseSubtitles(await window.studio.readText(st.dir, file));
+      if (!s.subtitles.cues.length) window.Studio.app.toast('No subtitles were found in that file. Is it an .srt or .vtt?');
+    } catch (e) {
+      window.Studio.app.toast('That subtitles file couldn’t be read.');
+    }
+  }
+
+  function subtitleRows(s) {
+    const sub = s.subtitles;
+    const n = sub.cues.length;
+    return [
+      h('div', { class: 'row' }, h('span', { class: 'row-label' }, 'Subtitles'),
+        filePicker('subtitles', sub.file, v => loadSubtitles(s, v), { optional: true, empty: 'None' })),
+      sub.file ? h('div', { class: 'row' }, h('span', { class: 'row-label' }),
+        h('span', { class: 'hint' }, `${n} line${n === 1 ? '' : 's'}`),
+        h('button', { class: 'link', title: 'Read the file again after changing it', onclick: async () => {
+          await loadSubtitles(s, sub.file);
+          store().commit('structure');
+        } }, 'Reload')) : null,
+    ];
+  }
+
+  function mediaSection(s) {
+    const m = s.media;
+    const parts = [
+      segmented([['video', 'Video'], ['image', 'Image'], ['none', 'Nothing']], m.type, v => {
+        if (v !== m.type) m.file = '';
+        m.type = v;
+      }),
+    ];
+    if (m.type !== 'none') parts.push(filePicker(m.type, m.file, v => { m.file = v; }));
+    if (m.type === 'video') parts.push(...subtitleRows(s));
+    if (m.type === 'video') {
+      parts.push(h('div', { class: 'checks' },
+        checkbox('Loop', m.loop, v => { m.loop = v; }, 'structure'),
+        checkbox('Silent', m.muted, v => { m.muted = v; })));
+    }
+    if (m.type !== 'none') parts.push(fillCheck(m));
+    if (m.type === 'video' && !m.loop) {
+      const e = s.whenEnds;
+      parts.push(row('When it ends',
+        select([['stay', 'hold on the last frame'], ['goto', 'go to another scene']], e.action, v => { e.action = v; }, 'structure')));
+      if (e.action === 'goto') parts.push(row('Go to', sceneSelect(s, e.target, v => { e.target = v; })));
+    }
+    return section('On screen', ...parts);
+  }
+
+  function choicesSection(s) {
+    const st = store();
+    const show = s.showChoices;
+    const playsOnce = s.media.type === 'video' && !s.media.loop;
+    const timing = [['start', 'straight away'], ['time', 'after a number of seconds']];
+    if (playsOnce) timing.push(['end', 'when the video ends']);
+    const at = timing.some(([v]) => v === show.at) ? show.at : 'start';
+
+    const list = s.choices.map((c, i) => h('div', { class: 'card' },
+      h('div', { class: 'card-row' },
+        textInput(c.label, val => { c.label = val; }, { placeholder: 'What the button says' }),
+        ...listButtons(s.choices, i, 'Remove this choice')),
+      row('Goes to', sceneSelect(s, c.target, val => { c.target = val; })),
+      conditionEditor(c, 'Only show if', '+ Only show if…')));
+
+    return section('Choices',
+      row('Show them', select(timing, at, v => { show.at = v; }, 'structure')),
+      at === 'time' ? row('Seconds', numberInput(show.seconds, v => { show.seconds = v; }, { min: 0, step: 0.5, class: 'small' })) : null,
+      playsOnce && at !== 'end'
+        ? row('When clicked', select([['now', 'go straight away'], ['end', 'let the video finish first']], s.choiceMode, v => { s.choiceMode = v; }))
+        : null,
+      ...list,
+      h('button', { class: 'add', onclick: () => { st.addChoice(s); st.commit('structure'); } }, '+ Add choice'),
+      s.choices.length ? null : hint('Tip: drag the + handle on a scene in the map to link it to another scene.'));
+  }
+
+  function timerSection(s) {
+    const t = s.timer;
+    return section('Countdown',
+      checkbox('Give the player a time limit', t.enabled, v => { t.enabled = v; }, 'structure'),
+      t.enabled ? row('Seconds', numberInput(t.seconds, v => { t.seconds = v; }, { min: 1, step: 1, class: 'small' })) : null,
+      t.enabled ? row('If time runs out', sceneSelect(s, t.target, v => { t.target = v; })) : null,
+      t.enabled ? hint('The countdown starts when the choices appear.') : null);
+  }
+
+  // ── Point-and-click scene ────────────────────────────────────
+  function placeForm(s) {
+    const st = store();
+    const m = s.media;
+    const stage = window.Studio.stage;
+
+    const hotspots = s.hotspots.map((hs, i) => h('div', { class: 'card-row' },
+      h('button', { class: 'list-name', onclick: () => { st.setView('stage'); st.selectHotspot(hs.id); } }, hs.name || 'Hotspot'),
+      ...listButtons(s.hotspots, i, 'Delete this hotspot')));
+
+    return [
+      ...head(s, 'Point-and-click scene'),
+
+      st.view === 'stage' ? null
+        : h('button', { class: 'primary wide', onclick: () => st.setView('stage') }, 'Arrange this scene'),
+
+      section('Background',
+        segmented([['image', 'Picture'], ['video', 'Looping video']], m.type === 'video' ? 'video' : 'image', v => {
+          if (v !== m.type) m.file = '';
+          m.type = v;
+        }),
+        filePicker(m.type === 'video' ? 'video' : 'image', m.file, v => { m.file = v; }),
+        m.type === 'video' ? h('div', { class: 'checks' }, checkbox('Silent', m.muted, v => { m.muted = v; })) : null,
+        fillCheck(m)),
+
+      section('Hotspots',
+        ...hotspots,
+        h('div', { class: 'card-row' },
+          h('button', { class: 'add', onclick: () => stage.choosePicture(s) }, '+ Picture…'),
+          h('button', { class: 'add', onclick: () => stage.addArea(s) }, '+ Clickable area')),
+        hint('A hotspot is something the player can click: a picture laid over the background, or an invisible area. Later hotspots sit on top of earlier ones.')),
+
+      inventorySection(s),
+      usesSection(s),
+      musicSection(s),
+      startSection(s),
+      arrivingSection(s),
+      foot(s),
+    ];
+  }
+
+  /** A condition held in a list: clearing it removes it from the list. */
+  const listCondition = (list, i) => ({
+    get condition() { return list[i]; },
+    set condition(v) { if (v) list[i] = v; else list.splice(i, 1); },
+  });
+
+  /** Variable picker limited to one type, with a shortcut to make a new one. */
+  function variableSelect(value, set, type, newName) {
+    const st = store();
+    const options = [['', '— don’t —']]
+      .concat(st.game.variables.filter(v => v.type === type).map(v => [v.id, v.name]))
+      .concat([['__new', '＋ New variable…']]);
+    const s = h('select', { onchange: e => {
+      let v = e.target.value;
+      if (v === '__new') v = st.addVariable(newName, type).id;
+      set(v);
+      st.commit('structure');
+    } }, options.map(([v, label]) => h('option', { value: v }, label)));
+    s.value = value || '';
+    return s;
+  }
+
+  function backgroundSection(s) {
+    const m = s.media;
+    return section('Background',
+      segmented([['image', 'Picture'], ['video', 'Looping video'], ['none', 'Nothing']], m.type, v => {
+        if (v !== m.type) m.file = '';
+        m.type = v;
+      }),
+      m.type !== 'none' ? filePicker(m.type, m.file, v => { m.file = v; }) : null,
+      m.type === 'video' ? h('div', { class: 'checks' }, checkbox('Silent', m.muted, v => { m.muted = v; })) : null,
+      m.type !== 'none' ? fillCheck(m) : null);
+  }
+
+  // ── Questions (deduction) ────────────────────────────────────
+  function deductionForm(s) {
+    const st = store();
+    const end = s.end;
+
+    const questions = s.questions.map((q, i) => h('div', { class: 'card question' },
+      h('div', { class: 'card-row' },
+        h('span', { class: 'card-title' }, `Question ${i + 1}`),
+        ...listButtons(s.questions, i, 'Remove this question')),
+      textInput(q.text, v => { q.text = v; }, { placeholder: 'What the player is asked' }),
+      ...q.answers.map((a, j) => h('div', { class: 'answer' },
+        h('div', { class: 'card-row' },
+          textInput(a.label, v => { a.label = v; }, { placeholder: 'An answer' }),
+          h('label', { class: 'check right', title: 'Tick the right answer(s)' },
+            h('input', { type: 'checkbox', checked: !!a.correct, onchange: e => { a.correct = e.target.checked; st.commit('edit'); } }),
+            'right'),
+          iconButton('×', 'Remove this answer', () => { q.answers.splice(j, 1); st.commit('structure'); })),
+        conditionEditor(a, 'Only show if', '+ Only show if…'))),
+      h('button', { class: 'add', onclick: () => {
+        q.answers.push({ id: st.uid('answer'), label: '', correct: false, condition: null });
+        st.commit('structure');
+      } }, '+ Add answer'),
+      row('Remember it in', variableSelect(q.variable, v => { q.variable = v; }, 'text', 'answer' + (i + 1)))));
+
+    return [
+      ...head(s, 'Questions'),
+      hint('The player answers each question in turn, then sees what they chose. Answers can be remembered in variables, and the right ones counted.'),
+      backgroundSection(s),
+      section('Questions',
+        ...questions,
+        h('button', { class: 'add', onclick: () => {
+          const answer = () => ({ id: st.uid('answer'), label: '', correct: false, condition: null });
+          s.questions.push({ id: st.uid('question'), text: '', variable: '', answers: [answer(), answer()] });
+          st.commit('structure');
+        } }, '+ Add question')),
+      section('After the last question',
+        checkbox('Show their answers and ask if they’re sure', end.confirm, v => { end.confirm = v; }, 'structure'),
+        end.confirm ? textInput(end.text, v => { end.text = v; }, { placeholder: 'Are you sure?' }) : null,
+        end.confirm ? row('“Yes” button', textInput(end.confirmLabel, v => { end.confirmLabel = v; })) : null,
+        end.confirm ? row('“No” button', textInput(end.retryLabel, v => { end.retryLabel = v; })) : null,
+        end.confirm ? hint('“No” lets them answer all the questions again.') : null,
+        row('Count right answers in', variableSelect(end.scoreVar, v => { end.scoreVar = v; }, 'number', 'score')),
+        row('Then go to', sceneSelect(s, end.target, v => { end.target = v; })),
+        hint('Tip: send them to a Logic scene that checks the score, or the remembered answers, to decide what happens next.')),
+      musicSection(s),
+      startSection(s),
+      arrivingSection(s),
+      foot(s),
+    ];
+  }
+
+  // ── Video wall ───────────────────────────────────────────────
+  function wallForm(s) {
+    const st = store();
+    const w = s.wall;
+    const grid = w.layout === 'grid';
+    const shapes = [['16 / 9', 'widescreen (16:9)'], ['4 / 3', 'old TV (4:3)'], ['21 / 9', 'cinema (21:9)'], ['1 / 1', 'square'], ['9 / 16', 'phone (9:16)']];
+    const count = (value, set, max) => numberInput(value, v => { set(Math.max(1, Math.min(max, Math.round(v)))); }, { min: 1, max, step: 1, class: 'small' });
+
+    const tiles = s.tiles.map((t, i) => h('div', { class: 'card tile' },
+      h('div', { class: 'card-row' },
+        textInput(t.label, v => { t.label = v; }, { placeholder: 'Label (optional)' }),
+        ...listButtons(s.tiles, i, 'Remove this video')),
+      filePicker('video', t.video, v => { t.video = v; }),
+      h('div', { class: 'row' }, h('span', { class: 'row-label' }, 'Still picture'),
+        filePicker('image', t.poster, v => { t.poster = v; }, { optional: true, empty: 'A frame from the video' })),
+      row('Start from (s)', numberInput(t.from || 0, v => { t.from = Math.max(0, v); }, { min: 0, step: 0.5, class: 'small' })),
+      grid ? row('Takes up', count(t.cols || 1, v => { t.cols = v; }, w.columns), h('span', { class: 'hint' }, 'columns ×'),
+        count(t.rows || 1, v => { t.rows = v; }, w.rows), h('span', { class: 'hint' }, 'rows')) : null,
+      h('span', { class: 'branch-label' }, 'When clicked'),
+      ...actionList(s, t.actions, ['goto', 'if', 'set', 'give', 'message', 'sound'], { name: t.label }),
+      conditionEditor(t, 'Only show if', '+ Only show it if…')));
+
+    return [
+      ...head(s, 'Video wall'),
+      hint('Several videos at once. Each sits still and dimmed until the player points at it, then lights up and plays.'),
+      backgroundSection(s),
+
+      section('Layout',
+        segmented([['tiles', 'Tiles (like a DVD menu)'], ['grid', 'Grid (fills the screen)']], w.layout, v => { w.layout = v; }),
+        grid
+          ? row('Grid', count(w.columns, v => { w.columns = v; }, 8), h('span', { class: 'hint' }, 'columns ×'), count(w.rows, v => { w.rows = v; }, 8), h('span', { class: 'hint' }, 'rows'))
+          : row('Videos per row', count(w.columns, v => { w.columns = v; }, 8)),
+        grid ? null : row('Shape', select(shapes, w.aspect, v => { w.aspect = v; })),
+        grid ? null : row('Size', slider(w.size, 30, 100, 1, v => { w.size = v; })),
+        row('Space between', slider(w.gap, 0, 80, 1, v => { w.gap = v; })),
+        row('Space around', slider(w.padding, 0, 240, 2, v => { w.padding = v; })),
+        row('Rounded corners', slider(w.radius, 0, 60, 1, v => { w.radius = v; })),
+        checkbox('Crop videos to fill their space', w.fill !== 'fit', v => { w.fill = v ? 'crop' : 'fit'; }),
+        hint(grid
+          ? 'For two videos side by side across the whole screen: 2 columns × 1 row, no space between or around, and cropping on.'
+          : 'Tiles keep their shape and wrap onto a new row when one is full.')),
+
+      section('Until they’re pointed at',
+        row('Brightness', slider(w.dim, 0.1, 1, 0.05, v => { w.dim = v; })),
+        checkbox('Black and white', w.grey !== false, v => { w.grey = v; }),
+        row('Zoom when pointed at', slider(w.zoom, 1, 1.3, 0.01, v => { w.zoom = v; })),
+        checkbox('Play sound while pointed at', w.sound, v => { w.sound = v; }),
+        checkbox('Show labels', w.labels !== false, v => { w.labels = v; })),
+
+      section('Videos',
+        ...tiles,
+        h('button', { class: 'add', onclick: async () => {
+          const file = await window.studio.chooseMedia(st.dir, 'video');
+          if (!file) return;
+          s.tiles.push({ id: st.uid('tile'), label: file.split('/').pop().replace(/\.[^.]+$/, ''), video: file, poster: '',
+            from: 0, cols: 1, rows: 1, condition: null, actions: [] });
+          st.commit('structure');
+        } }, '+ Add video…'),
+        hint('You can also drop video files onto this scene’s card on the map.')),
+
+      choicesSection(s),
+      musicSection(s),
+      startSection(s),
+      arrivingSection(s),
+      foot(s),
+    ];
+  }
+
+  // ── Logic ────────────────────────────────────────────────────
+  function logicForm(s) {
+    const st = store();
+    const canCheck = st.game.variables.length || st.game.items.length;
+
+    const branches = s.branches.map((b, i) => h('div', { class: 'card check' },
+      h('div', { class: 'card-row' },
+        h('span', { class: 'card-title' }, `Check ${i + 1}`),
+        ...listButtons(s.branches, i, 'Remove this check')),
+      b.conditions.length > 1
+        ? row('Passes when', select([['all', 'all of these are true'], ['any', 'any of these is true']], b.match, v => { b.match = v; }, 'structure'))
+        : null,
+      ...b.conditions.map((c, j) => conditionEditor(listCondition(b.conditions, j), j === 0 ? 'If' : b.match === 'any' ? 'Or if' : 'And if')),
+      canCheck
+        ? h('button', { class: 'link', onclick: () => { b.conditions.push(st.firstCondition()); st.commit('structure'); } }, '+ Add a condition')
+        : hint('Make a variable or an item first, so there’s something to check.'),
+      row('Go to', sceneSelect(s, b.target, v => { b.target = v; }))));
+
+    return [
+      ...head(s, 'Logic'),
+      hint('Players never see this scene. It checks what they’ve done and sends them straight on. The first check that passes decides where they go.'),
+      section('Checks, in order',
+        ...branches,
+        h('button', { class: 'add', onclick: () => {
+          const first = st.firstCondition();
+          s.branches.push({ id: st.uid('branch'), match: 'all', conditions: first ? [first] : [], target: '' });
+          st.commit('structure');
+        } }, '+ Add a check')),
+      section('Otherwise',
+        row('Go to', sceneSelect(s, s.otherwise, v => { s.otherwise = v; }))),
+      startSection(s),
+      foot(s),
+    ];
+  }
+
+  const CLUE_ACTIONS = ['message', 'set', 'give', 'sound', 'if', 'next', 'close', 'goto'];
+
+  /**
+   * The picture at the width of the panel with its clue spots on it. Drag a spot to move it,
+   * drag its corner to resize. Positions are kept as % of the picture, so they fit however
+   * big the picture ends up on screen.
+   */
+  function clueEditor(s, page) {
+    const st = store();
+    page.clues = page.clues || [];
+    const clue = page.clues.find(c => c.id === clueId) || null;
+    const board = h('div', { class: 'clue-board' },
+      h('img', { src: st.baseUrl + page.image.split('/').map(encodeURIComponent).join('/'), draggable: 'false' }));
+    page.clues.forEach(c => {
+      const spot = h('div', { class: 'clue-spot' + (c.id === clueId ? ' selected' : ''), 'data-id': c.id },
+        h('span', { class: 'clue-name' }, c.name || 'Clue'),
+        c.id === clueId ? h('i', { class: 'clue-handle' }) : null);
+      Object.assign(spot.style, { left: c.x + '%', top: c.y + '%', width: c.w + '%', height: c.h + '%' });
+      board.appendChild(spot);
+    });
+
+    board.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const spotEl = e.target.closest('.clue-spot');
+      if (!spotEl) { if (clueId) { clueId = null; render(); } return; }
+      const c = page.clues.find(x => x.id === spotEl.dataset.id);
+      const resize = e.target.classList.contains('clue-handle');
+      const box = board.getBoundingClientRect();
+      const start = { x: c.x, y: c.y, w: c.w, h: c.h, sx: e.clientX, sy: e.clientY };
+      let moved = false;
+      const move = ev => {
+        if (ev.buttons === 0) { up(); return; }
+        const dx = (ev.clientX - start.sx) / box.width * 100;
+        const dy = (ev.clientY - start.sy) / box.height * 100;
+        if (Math.abs(dx) + Math.abs(dy) > 0.3) moved = true;
+        const r1 = v => Math.round(v * 10) / 10;
+        if (resize) {
+          c.w = r1(Math.max(2, Math.min(100 - c.x, start.w + dx)));
+          c.h = r1(Math.max(2, Math.min(100 - c.y, start.h + dy)));
+        } else {
+          c.x = r1(Math.max(0, Math.min(100 - c.w, start.x + dx)));
+          c.y = r1(Math.max(0, Math.min(100 - c.h, start.y + dy)));
+        }
+        const el = root.querySelector(`.clue-spot[data-id="${c.id}"]`);
+        if (el) Object.assign(el.style, { left: c.x + '%', top: c.y + '%', width: c.w + '%', height: c.h + '%' });
+        st.touch('edit');
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', move);
+        window.removeEventListener('mouseup', up);
+        document.body.classList.remove('dragging');
+        if (moved) st.commit('edit');
+      };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+      document.body.classList.add('dragging');
+      if (clueId !== c.id) { clueId = c.id; render(); }
+    });
+
+    const parts = [
+      board,
+      h('div', { class: 'card-row' },
+        h('button', { class: 'add', onclick: () => {
+          const c = { id: st.uid('clue'), name: 'Clue ' + (page.clues.length + 1), x: 40, y: 40, w: 20, h: 14, once: true,
+            actions: [st.emptyAction('message')] };
+          page.clues.push(c);
+          clueId = c.id;
+          st.commit('structure');
+        } }, '+ Add a clue spot')),
+    ];
+    if (clue) {
+      parts.push(h('div', { class: 'card clue' },
+        h('div', { class: 'card-row' },
+          textInput(clue.name, v => { clue.name = v; }, { placeholder: 'Name (just for you)' }),
+          iconButton('×', 'Delete this clue', () => {
+            page.clues = page.clues.filter(c => c.id !== clue.id);
+            clueId = null;
+            st.commit('structure');
+          })),
+        h('span', { class: 'branch-label' }, 'When the player finds it'),
+        ...actionList(s, clue.actions, CLUE_ACTIONS),
+        checkbox('Only the first time', clue.once !== false, v => { clue.once = v; })));
+    } else {
+      parts.push(hint(page.clues.length
+        ? 'Click a spot to choose what happens when the player finds it.'
+        : 'A clue spot glows when the player’s mouse (or magnifying glass) passes over it, and can show a message or change a variable.'));
+    }
+    return h('div', { class: 'clue-editor' }, ...parts);
+  }
+
+  // ── Close-up ─────────────────────────────────────────────────
+  function closeupForm(s) {
+    const st = store();
+    const mag = s.magnifier;
+    const end = s.whenClosed;
+
+    const pages = s.pages.map((p, i) => [
+      h('div', { class: 'thumb-row' },
+        h('span', { class: 'page-no' }, String(i + 1)),
+        filePicker('image', p.image, v => { p.image = v; }),
+        p.image ? h('button', {
+          class: 'clue-toggle' + (cluePage === p.id ? ' on' : ''),
+          title: 'Spots on this picture that glow and say something when the player finds them',
+          onclick: () => { cluePage = cluePage === p.id ? null : p.id; clueId = null; render(); },
+        }, `Clues (${(p.clues || []).length})`) : null,
+        ...listButtons(s.pages, i, 'Remove this picture')),
+      cluePage === p.id ? clueEditor(s, p) : null,
+    ]);
+
+    return [
+      ...head(s, 'Close-up'),
+      hint('A picture the player looks at closely. It opens over the scene they’re in, and closing it puts them back.'),
+
+      section('Pictures',
+        ...pages,
+        h('button', { class: 'add', onclick: async () => {
+          const file = await window.studio.chooseMedia(st.dir, 'image');
+          if (!file) return;
+          s.pages.push({ id: st.uid('page'), image: file });
+          st.commit('structure');
+        } }, '+ Add picture…'),
+        s.pages.length === 1 ? hint('Add a second picture for something that opens or turns over, like a folder or a letter.') : null),
+
+      section('Looking at it',
+        row('Clicking it', select([['next', 'shows the next picture, then closes'], ['close', 'closes it'],
+          ['actions', 'does something (choose below)'], ['none', 'does nothing']],
+          s.pageClick, v => { s.pageClick = v; }, 'structure')),
+        s.pageClick === 'actions' ? h('div', { class: 'branch' },
+          h('span', { class: 'branch-label' }, 'When the picture is clicked'),
+          ...actionList(s, s.clickActions, ['give', 'close', 'message', 'take', 'set', 'sound', 'next', 'goto', 'if'],
+            { name: s.name, image: (s.pages.find(p => p.image) || {}).image }),
+          s.clickActions.length ? null : hint('For something the player can pick up: “Give the player an item”, then “Close the close-up”.')) : null,
+        checkbox('Magnifying glass', mag.enabled, v => { mag.enabled = v; }, 'structure'),
+        mag.enabled ? row('Strength', slider(mag.zoom, 1.5, 6, 0.5, v => { mag.zoom = v; })) : null,
+        mag.enabled ? row('Size', slider(mag.size, 150, 600, 10, v => { mag.size = v; })) : null),
+
+      section('While they look',
+        checkbox('After a while, something happens', s.linger.enabled, v => {
+          s.linger.enabled = v;
+          if (v && !s.linger.actions.length) s.linger.actions.push(st.emptyAction('message'));
+        }, 'structure'),
+        s.linger.enabled ? row('After (seconds)', numberInput(s.linger.seconds, v => { s.linger.seconds = Math.max(0, v); }, { min: 0, step: 0.5, class: 'small' })) : null,
+        s.linger.enabled ? checkbox('Only the first time they look', s.linger.once !== false, v => { s.linger.once = v; }) : null,
+        s.linger.enabled ? h('div', { class: 'branch' }, ...actionList(s, s.linger.actions, CLUE_ACTIONS)) : null,
+        hint('Good for a detective’s thought once they’ve studied something. For things to find on the picture, use the Clues button next to it.')),
+
+      section('When it’s closed',
+        select([['back', 'Go back to where the player was'], ['goto', 'Go to another scene']], end.action, v => { end.action = v; }, 'structure'),
+        end.action === 'goto' ? row('Go to', sceneSelect(s, end.target, v => { end.target = v; })) : null),
+
+      inventorySection(s),
+      usesSection(s),
+      musicSection(s),
+      startSection(s),
+      foot(s),
+    ];
+  }
+
+  /** A labelled, optional sound file. */
+  const soundRow = (label, file, set) => h('div', { class: 'row' },
+    h('span', { class: 'row-label' }, label),
+    filePicker('audio', file, set, { optional: true, empty: 'None' }));
+
+  function hotspotSound(hs, modeKey, fileKey, label) {
+    return [
+      row(label, select([['default', 'the usual sound'], ['none', 'no sound'], ['own', 'its own sound']],
+        hs[modeKey], v => { hs[modeKey] = v; }, 'structure')),
+      hs[modeKey] === 'own' ? filePicker('audio', hs[fileKey], v => { hs[fileKey] = v; }) : null,
+    ];
+  }
+
+  // ── Hotspot ──────────────────────────────────────────────────
+  function hotspotForm(s, hs) {
+    const st = store();
+    const stage = window.Studio.stage;
+    const i = s.hotspots.indexOf(hs);
+
+    const pos = {};
+    const box = (key, label, min) => {
+      pos[key] = numberInput(hs[key], v => { hs[key] = Math.max(min, Math.round(v)); }, { min: min === 0 ? null : min });
+      return h('label', { class: 'pos' }, h('span', null, label), pos[key]);
+    };
+    const position = h('div', { class: 'pos-grid' }, box('x', 'Left', 0), box('y', 'Top', 0), box('w', 'Width', 10), box('h', 'Height', 10));
+    positionInputs = pos;
+
+    return [
+      h('div', { class: 'inspector-head' },
+        h('span', { class: 'eyebrow' }, 'Hotspot'),
+        h('button', { class: 'link', onclick: () => st.selectHotspot(null) }, '← ' + s.name)),
+      textInput(hs.name, v => { hs.name = v; }, { class: 'title-input', placeholder: 'Hotspot name' }),
+
+      section('Picture',
+        filePicker('image', hs.image, async v => {
+          hs.image = v;
+          if (v) await stage.useRealSize(hs);
+        }, { optional: true, empty: 'No picture (invisible area)' }),
+        hs.image ? h('button', { class: 'link', onclick: async () => { await stage.useRealSize(hs); st.commit('structure'); } }, 'Use the picture’s real size') : null),
+
+      section('Position', position,
+        hint('Measured on a 1920 × 1080 screen. Drag it on the stage, or nudge with the arrow keys.')),
+
+      section('When clicked',
+        ...actionList(s, hs.actions, ['goto', 'if', 'give', 'take', 'message', 'set', 'sound'], { name: hs.name, image: hs.image }),
+        hint('These happen in order. To do different things depending on what the player has done, add “If… otherwise…”: for example, open a close-up if an item is still to be found, otherwise say “Empty”.')),
+
+      section('Sounds',
+        ...hotspotSound(hs, 'hoverMode', 'hoverSound', 'Mouse over it'),
+        ...hotspotSound(hs, 'clickMode', 'clickSound', 'Clicking it'),
+        hint('The usual sounds are set in Project settings, under Hotspots.')),
+
+      section('Showing it',
+        conditionEditor(hs, 'Only show if', '+ Only show it if…'),
+        hs.condition ? null : hint('Always there. Add a condition to make it appear or disappear, for example once an item has been picked up.')),
+
+      h('div', { class: 'inspector-foot' },
+        h('button', { disabled: i === s.hotspots.length - 1, onclick: () => move(s.hotspots, i, 1) }, 'Bring forward'),
+        h('button', { disabled: i === 0, onclick: () => move(s.hotspots, i, -1) }, 'Send back'),
+        h('button', { class: 'danger', onclick: () => stage.removeHotspot(hs.id) }, 'Delete')),
+    ];
+  }
+
+  /** What clicking an item in the inventory shows: its description, or a close-up scene. */
+  function closeupSelect(item) {
+    const st = store();
+    const options = [['', 'shows its description']]
+      .concat(st.game.scenes.filter(s => s.type === 'closeup').map(s => [s.id, 'opens “' + s.name + '”']))
+      .concat([['__new', '＋ opens a new close-up…']]);
+    const s = h('select', { onchange: e => {
+      let v = e.target.value;
+      if (v === '__new') {
+        const lowest = Math.max(...st.game.scenes.map(x => x.y));
+        const scene = st.addScene(80 + st.game.scenes.filter(x => x.type === 'closeup').length * 260, lowest + 220, item.name, 'closeup');
+        if (item.image) scene.pages.push({ id: st.uid('page'), image: item.image });
+        v = scene.id;
+      }
+      item.closeup = v;
+      st.commit('structure');
+    } }, options.map(([v, label]) => h('option', { value: v }, label)));
+    s.value = item.closeup || '';
+    return s;
+  }
+
+  // ── Project ──────────────────────────────────────────────────
+  function projectForm() {
+    const st = store();
+    const g = st.game;
+    const t = g.theme;
+    const inv = g.inventory;
+    const fonts = [['system', 'Plain'], ['inter', 'Inter'], ['playfair', 'Playfair Display'], ['cinzel', 'Cinzel'],
+                   ['limelight', 'Limelight'], ['notable', 'Notable'], ['vt323', 'VT323'], ['press-start', 'Press Start 2P']];
+
+    const variables = g.variables.map(v => h('div', { class: 'cond' },
+      textInput(v.name, val => { v.name = val; }, { placeholder: 'name' }),
+      select([['number', 'number'], ['text', 'text'], ['flag', 'yes / no']], v.type, val => {
+        v.type = val;
+        v.value = val === 'number' ? 0 : val === 'flag' ? false : '';
+      }, 'structure'),
+      valueInput(v, v.value, val => { v.value = val; }),
+      iconButton('×', 'Delete this variable', () => { st.deleteVariable(v.id); st.commit('structure'); })));
+
+    const items = g.items.map(item => h('div', { class: 'card item' },
+      h('div', { class: 'card-row' },
+        textInput(item.name, val => { item.name = val; }, { placeholder: 'Item name' }),
+        iconButton('×', 'Delete this item', () => { st.deleteItem(item.id); st.commit('structure'); })),
+      filePicker('image', item.image, val => { item.image = val; }, { optional: true, empty: 'No picture' }),
+      textInput(item.description, val => { item.description = val; }, { placeholder: 'What the player reads when they click it (optional)' }),
+      row('Clicking it', closeupSelect(item))));
+
+    return [
+      h('div', { class: 'inspector-head' }, h('span', { class: 'eyebrow' }, 'Project')),
+      textInput(g.title, v => { g.title = v; }, { class: 'title-input', placeholder: 'Game title' }),
+      hint(`${g.scenes.length} scene${g.scenes.length === 1 ? '' : 's'}. Click a scene in the map to edit it.`),
+
+      section('Start',
+        row('First scene', select(g.scenes.map(s => [s.id, s.name]), g.startScene, v => { g.startScene = v; }, 'structure'))),
+
+      section('Variables',
+        g.variables.length ? h('div', { class: 'cond head' }, h('span', null, 'Name'), h('span', null, 'Type'), h('span', null, 'Starts as'), h('span')) : null,
+        ...variables,
+        h('button', { class: 'add', onclick: () => { st.addVariable(); st.commit('structure'); } }, '+ Add variable'),
+        g.variables.length ? null : hint('Variables remember things, like a score or which answer the player gave.')),
+
+      section('Items',
+        ...items,
+        h('button', { class: 'add', onclick: () => { st.addItem(); st.commit('structure'); } }, '+ Add item'),
+        g.items.length ? null : hint('Items are things the player can pick up in point-and-click scenes and carry in their inventory.')),
+
+      g.items.length ? section('Inventory button',
+        filePicker('image', inv.icon, v => { inv.icon = v; }, { optional: true, empty: 'Plain “Items” button' }),
+        inv.icon ? filePicker('image', inv.iconOpen, v => { inv.iconOpen = v; }, { optional: true, empty: 'Same picture when open' }) : null,
+        row('Corner', select([['bottom-left', 'bottom left'], ['bottom-right', 'bottom right'], ['top-left', 'top left'], ['top-right', 'top right']],
+          inv.corner, v => { inv.corner = v; })),
+        inv.icon ? row('Size', slider(inv.size, 60, 400, 5, v => { inv.size = v; })) : null) : null,
+
+      section('Subtitles',
+        checkbox('Show subtitles (players can turn them off)', g.subtitles.on, v => { g.subtitles.on = v; }),
+        row('Where', select([['bottom', 'bottom of the screen'], ['top', 'top of the screen']], g.subtitles.position, v => { g.subtitles.position = v; })),
+        row('Distance from edge', slider(g.subtitles.offset, 0, 400, 5, v => { g.subtitles.offset = v; })),
+        row('Text size', slider(g.subtitles.size, 24, 72, 1, v => { g.subtitles.size = v; })),
+        row('Style', select([['box', 'white text on a dark box'], ['outline', 'white text with a dark outline']], g.subtitles.style, v => { g.subtitles.style = v; })),
+        hint('Each video scene takes its own .srt (or .vtt) file, under “On screen”. In exported games, players can switch subtitles on or off from the pause menu (Esc).')),
+
+      section('Saving',
+        checkbox('Let players carry on where they left off', g.saving.enabled, v => { g.saving.enabled = v; }),
+        hint('The game remembers each scene the player reaches. Next time, they’re offered “Continue” or “New game”. Esc opens a pause menu.')),
+
+      section('Desktop app',
+        h('div', { class: 'row' }, h('span', { class: 'row-label' }, 'Icon'),
+          filePicker('image', g.desktop.icon, v => { g.desktop.icon = v; }, { optional: true, empty: 'FMV Studio’s icon' })),
+        checkbox('Start in full screen', g.desktop.fullscreen, v => { g.desktop.fullscreen = v; }),
+        hint('Used when you export as an app. A square picture works best for the icon.')),
+
+      section('Scene changes',
+        ...transitionRows(t.transition, false),
+        hint('How one scene gives way to the next. Any scene can have its own under “How this scene appears”.')),
+
+      section('Hotspots',
+        row('Glow colour', colour(t.hotspotGlow, v => { t.hotspotGlow = v; })),
+        row('Glow size', slider(t.hotspotGlowSize, 0, 40, 1, v => { t.hotspotGlowSize = v; })),
+        soundRow('Hover sound', t.hotspotSound, v => { t.hotspotSound = v; }),
+        soundRow('Click sound', t.hotspotClickSound, v => { t.hotspotClickSound = v; }),
+        hint('Played for every hotspot, unless a hotspot is given its own sounds.')),
+
+      section('Music',
+        checkbox('Turn the music down while a video is talking', g.audio.duck, v => { g.audio.duck = v; }, 'structure'),
+        g.audio.duck ? row('How far down', slider(g.audio.duckAmount, 0.1, 1, 0.05, v => { g.audio.duckAmount = v; })) : null,
+        g.audio.duck ? hint('The music dips when there’s sound in a clip and comes back in the gaps. Takes full effect from the next scene.') : null),
+
+      section('Choice buttons',
+        row('Font', select(fonts, t.font, v => { t.font = v; })),
+        row('Text colour', colour(t.buttonText, v => { t.buttonText = v; })),
+        row('Button colour', colour(t.buttonColor, v => { t.buttonColor = v; })),
+        row('See-through', slider(1 - t.buttonOpacity, 0, 1, 0.05, v => { t.buttonOpacity = Math.round((1 - v) * 100) / 100; })),
+        row('Text size', slider(t.buttonFontSize, 16, 72, 1, v => { t.buttonFontSize = v; })),
+        row('Width', slider(t.buttonWidth, 200, 1200, 10, v => { t.buttonWidth = v; })),
+        row('Roundness', slider(t.buttonRadius, 0, 60, 1, v => { t.buttonRadius = v; })),
+        row('Distance from top', slider(t.choicesTop, 0, 1000, 10, v => { t.choicesTop = v; })),
+        row('Gap', slider(t.choicesGap, 0, 80, 1, v => { t.choicesGap = v; })),
+        soundRow('Hover sound', t.choiceSound, v => { t.choiceSound = v; }),
+        soundRow('Click sound', t.choiceClickSound, v => { t.choiceClickSound = v; }),
+        hint('Use “Show choices” under the preview to see your changes.')),
+    ];
+  }
+
+  return { init, render };
+})();

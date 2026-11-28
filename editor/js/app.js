@@ -1,0 +1,249 @@
+/**
+ * FMV Studio — App
+ *
+ * Bootstraps the editor: wires the modules together and owns the
+ * welcome screen, the top bar, keyboard shortcuts and export.
+ */
+
+window.Studio = window.Studio || {};
+
+window.Studio.app = (() => {
+
+  const $ = id => document.getElementById(id);
+  const store = () => window.Studio.store;
+
+  // The computer FMV Studio is running on, for wording and what "export as an app" makes
+  const OS = {
+    win32:  { name: 'Windows', files: 'Explorer', mod: 'Ctrl+' },
+    darwin: { name: 'Mac',     files: 'Finder',   mod: '⌘' },
+    linux:  { name: 'Linux',   files: 'Files',    mod: 'Ctrl+' },
+  }[(window.studio && window.studio.platform) || 'win32'] || { name: 'this computer', files: 'Files', mod: 'Ctrl+' };
+  let toastTimer = null;
+
+  function init() {
+    window.Studio.graph.init();
+    window.Studio.stage.init();
+    window.Studio.inspector.init();
+    window.Studio.preview.init();
+
+    // Top bar
+    $('btnAddScene').addEventListener('click', e => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const add = type => () => { store().setView('map'); window.Studio.graph.newSceneInView(type); };
+      window.Studio.graph.showMenu([
+        ['Video scene', add('video')],
+        ['Point-and-click scene', add('hotspots')],
+        ['Close-up', add('closeup')],
+        ['Questions (deduction)', add('deduction')],
+        ['Logic (an invisible branch)', add('logic')],
+        ['Video wall', add('gallery')],
+      ], r.left, r.bottom + 4);
+      e.stopPropagation();
+    });
+    $('btnUndo').addEventListener('click', () => store().undo());
+    $('btnRedo').addEventListener('click', () => store().redo());
+    $('btnProject').addEventListener('click', () => { store().setView('map'); store().select(null); });
+    $('btnPlay').addEventListener('click', () => window.Studio.preview.playFull());
+    $('btnExport').addEventListener('click', showExport);
+    $('exportClose').addEventListener('click', () => { $('exportDialog').hidden = true; });
+    $('exportWeb').addEventListener('click', () => { $('exportDialog').hidden = true; exportGame('web'); });
+    $('exportDesktop').addEventListener('click', () => { $('exportDialog').hidden = true; exportGame('desktop'); });
+    $('exportDesktopTitle').textContent = `As a ${OS.name} app`;
+    $('exportDesktopText').textContent = `A program that runs on its own, no browser needed. It’s bigger (a folder of around 350 MB plus your videos, roughly a third of that once zipped) and runs on ${OS.name} computers.`
+      + (OS.name === 'Mac' ? '' : ' To make a Mac version, export from FMV Studio on a Mac.');
+    $('btnUndo').title = `Undo (${OS.mod}Z)`;
+    if (window.studio && window.studio.version) $('appVersion').textContent = 'Version ' + window.studio.version;
+    $('btnRedo').title = `Redo (${OS.mod === '⌘' ? '⇧⌘Z' : 'Ctrl+Y'})`;
+    $('btnZoomIn').addEventListener('click', () => window.Studio.graph.zoom(1.2));
+    $('btnZoomOut').addEventListener('click', () => window.Studio.graph.zoom(1 / 1.2));
+    $('btnFit').addEventListener('click', () => window.Studio.graph.fit());
+
+    // Welcome screen
+    $('btnNew').addEventListener('click', newProject);
+    $('btnOpen').addEventListener('click', () => openProject());
+    $('newName').addEventListener('keydown', e => { if (e.key === 'Enter') newProject(); });
+
+    store().on(kind => {
+      if (kind === 'status') showStatus();
+      else showTopBar();
+    });
+
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('beforeunload', () => { store().saveNow(); });
+    initResizer();
+
+    if (window.studio) {
+      window.studio.onMenu(action => {
+        if (action === 'new')    showWelcome();
+        if (action === 'open')   openProject();
+        if (action === 'save')   store().saveNow();
+        if (action === 'export') exportGame('web');
+        if (action === 'exportDesktop') exportGame('desktop');
+        if (action === 'reveal' && store().dir) window.studio.openPath(store().dir);
+      });
+    }
+    showWelcome();
+  }
+
+  // ── Welcome screen ───────────────────────────────────────────
+  async function showWelcome() {
+    $('welcome').hidden = false;
+    $('welcomeClose').hidden = !store().game;
+    $('welcomeClose').onclick = () => { $('welcome').hidden = true; };
+    const list = $('recents');
+    list.innerHTML = '';
+    const recents = window.studio ? await window.studio.getRecents() : [];
+    $('recentsBlock').hidden = !recents.length;
+    recents.forEach(r => {
+      const b = document.createElement('button');
+      b.className = 'recent';
+      const title = document.createElement('strong');
+      title.textContent = r.title;
+      const where = document.createElement('span');
+      where.textContent = r.dir;
+      b.append(title, where);
+      b.addEventListener('click', () => openProject(r.dir));
+      list.appendChild(b);
+    });
+    $('newName').focus();
+  }
+
+  async function newProject() {
+    const name = $('newName').value.trim();
+    if (!name) { $('newName').focus(); toast('Give your game a name first.'); return; }
+    try {
+      const project = await window.studio.newProject(name, store().emptyGame(name));
+      if (project) enter(project);
+    } catch (e) {
+      toast(cleanError(e));
+    }
+  }
+
+  async function openProject(dir) {
+    try {
+      const project = await window.studio.openProject(dir);
+      if (project) enter(project);
+    } catch (e) {
+      toast(cleanError(e));
+    }
+  }
+
+  async function enter(project) {
+    await store().saveNow();   // finish saving whatever was open before
+    store().load(project);
+    $('welcome').hidden = true;
+    $('newName').value = '';
+  }
+
+  const cleanError = e => String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+  // ── Top bar ──────────────────────────────────────────────────
+  function showTopBar() {
+    const st = store();
+    $('projectTitle').textContent = st.game ? st.game.title : '';
+    document.title = st.game ? `${st.game.title} — FMV Studio` : 'FMV Studio';
+    $('btnUndo').disabled = !st.canUndo;
+    $('btnRedo').disabled = !st.canRedo;
+    $('btnProject').classList.toggle('on', !!st.game && !st.selected);
+  }
+
+  function showStatus() {
+    const s = store().status;
+    const e = $('saveStatus');
+    e.textContent = s === 'saved' ? 'All changes saved' : s === 'saving' ? 'Saving…' : 'Couldn’t save!';
+    e.className = 'save-status ' + s;
+  }
+
+  // ── Export ───────────────────────────────────────────────────
+  function showExport() {
+    if (!store().game) return;
+    $('exportDialog').hidden = false;
+  }
+
+  async function exportGame(kind) {
+    const st = store();
+    if (!st.game) return;
+    await st.saveNow();
+    if (kind === 'desktop') toast(`Making the ${OS.name} app… this can take a little while.`);
+    try {
+      const result = kind === 'desktop'
+        ? await window.studio.exportDesktop(st.dir, st.game)
+        : await window.studio.exportGame(st.dir, st.game);
+      if (!result) { $('toast').hidden = true; return; }
+      const notes = (result.warnings || []).slice();
+      if (result.missing.length) {
+        notes.push(`${result.missing.length} file${result.missing.length === 1 ? ' was' : 's were'} missing: ${result.missing.join(', ')}`);
+      }
+      toast((kind === 'desktop' ? `${OS.name} app made.` : 'Game exported for the web.') + (notes.length ? ' ' + notes.join(' ') : ''), [
+        ['Play it', () => window.studio.openPath(result.run)],
+        [`Show in ${OS.files}`, () => window.studio.openPath(result.out)],
+      ]);
+    } catch (e) {
+      toast(cleanError(e));
+    }
+  }
+
+  // ── Keyboard ─────────────────────────────────────────────────
+  function onKey(e) {
+    const st = store();
+    if (!st.game || !$('welcome').hidden) return;
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    const mod = e.ctrlKey || e.metaKey;
+
+    if (e.key === 'Escape' && !$('exportDialog').hidden) { $('exportDialog').hidden = true; return; }
+    if (e.key === 'Escape' && window.Studio.preview.exitFull()) return;
+    if (typing) return;   // let text boxes handle their own keys (including their own undo)
+    if (window.Studio.stage.onKey(e)) { e.preventDefault(); return; }
+
+    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? st.redo() : st.undo(); }
+    else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); st.redo(); }
+    else if (mod && e.key.toLowerCase() === 'd' && st.selected) { e.preventDefault(); window.Studio.graph.duplicate(st.selected); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && st.selected) { e.preventDefault(); window.Studio.graph.removeScene(st.selected); }
+  }
+
+  // ── Side panel resize ────────────────────────────────────────
+  function initResizer() {
+    const side = $('side');
+    let startX = 0, startW = 0;
+    const move = e => {
+      if (e.buttons === 0) { up(); return; }
+      const w = Math.min(760, Math.max(360, startW + startX - e.clientX));
+      side.style.width = w + 'px';
+    };
+    const up = () => {
+      document.body.classList.remove('resizing');
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    $('resizer').addEventListener('mousedown', e => {
+      startX = e.clientX;
+      startW = side.getBoundingClientRect().width;
+      document.body.classList.add('resizing');   // stops the preview iframe swallowing the drag
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+      e.preventDefault();
+    });
+  }
+
+  // ── Toast ────────────────────────────────────────────────────
+  function toast(text, actions) {
+    const t = $('toast');
+    t.innerHTML = '';
+    const span = document.createElement('span');
+    span.textContent = text;
+    t.appendChild(span);
+    (actions || []).forEach(([label, fn]) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      t.appendChild(b);
+    });
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, actions ? 12000 : 5000);
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+
+  return { toast };
+})();
