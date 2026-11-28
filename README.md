@@ -109,3 +109,10 @@ Each video scene can take an `.srt` or `.vtt` file (under On screen, or drop it 
 Both versions save the player's progress (`localStorage`, one save per game id), offer Continue / New game when reopened, and open a pause menu on Esc.
 
 Also in: hover and click sounds (project-wide, with per-hotspot overrides) and music ducking. Ducking listens to the clip through Web Audio where that works (a web server, or inside Electron); a game opened straight from a folder in a browser falls back to keeping the music down while any clip with sound plays, because browsers give Web Audio silence from `file://`.
+
+
+## Project History
+
+This started out as custom interface for Twine that I worked on for about 3 years, stubbornly refusing to use AI. 
+Well, I'm sorry to say, this app is now totally removed from Twine and was made predominantly using Claude with my code as an underlying skeleton (that Claude found laughably badly made). 
+There are some positives to this - while I can't profess to knowing how to app works entirely, it is possible to edit and add features much more quickly. So, let's work on this together and make it great. 
