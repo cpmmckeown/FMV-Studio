@@ -90,6 +90,17 @@
 <div id="contextMenu" class="menu" hidden></div>
 <div id="toast" class="toast" hidden></div>
 
+<div id="askDialog" class="welcome" hidden>
+  <div class="welcome-card ask-card" role="alertdialog" aria-labelledby="askText">
+    <p id="askText"></p>
+    <p id="askMore" class="hint"></p>
+    <div class="ask-buttons">
+      <button id="askNo">Cancel</button>
+      <button id="askYes" class="primary"></button>
+    </div>
+  </div>
+</div>
+
 <div id="exportDialog" class="welcome" hidden>
   <div class="welcome-card export-card">
     <button id="exportClose" class="icon welcome-close" title="Cancel">×</button>

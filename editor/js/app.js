@@ -280,6 +280,7 @@ window.Studio.app = (() => {
   // ── Keyboard ─────────────────────────────────────────────────
   function onKey(e) {
     const st = store();
+    if (!$('askDialog').hidden) return;   // the "are you sure?" box handles its own keys
     if (!st.game || !$('welcome').hidden) return;
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     const mod = e.ctrlKey || e.metaKey;
@@ -339,5 +340,35 @@ window.Studio.app = (() => {
 
   document.addEventListener('DOMContentLoaded', init);
 
-  return { toast };
+  /**
+   * Ask a yes/no question in FMV Studio's own box. (The browser's confirm() is a native
+   * dialog, which can leave text boxes unable to take typing afterwards.) Resolves true for yes.
+   */
+  function ask(text, more, yesLabel) {
+    return new Promise(resolve => {
+      const box = $('askDialog');
+      const before = document.activeElement;
+      $('askText').textContent = text;
+      $('askMore').textContent = more || '';
+      $('askYes').textContent = yesLabel || 'OK';
+      box.hidden = false;
+      $('askYes').focus();
+      const done = answer => {
+        box.hidden = true;
+        $('askYes').onclick = $('askNo').onclick = null;
+        document.removeEventListener('keydown', keys, true);
+        if (before && before.focus && document.contains(before)) before.focus();
+        resolve(answer);
+      };
+      const keys = e => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+        if (e.key === 'Enter')  { e.preventDefault(); e.stopPropagation(); done(document.activeElement !== $('askNo')); }
+      };
+      $('askYes').onclick = () => done(true);
+      $('askNo').onclick  = () => done(false);
+      document.addEventListener('keydown', keys, true);
+    });
+  }
+
+  return { toast, ask };
 })();

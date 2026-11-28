@@ -111,6 +111,21 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// ─── File pickers ─────────────────────────────────────────────────────────────
+/**
+ * Show the system's file picker. When a native dialog closes, Electron can leave the page
+ * without keyboard focus: text boxes look normal but ignore typing until something else is
+ * clicked. Handing focus straight back to the window and page prevents that.
+ */
+async function openDialog(options) {
+  const result = await dialog.showOpenDialog(mainWindow, options);
+  if (mainWindow) {
+    mainWindow.focus();
+    mainWindow.webContents.focus();
+  }
+  return result;
+}
+
 // ─── Recent projects ──────────────────────────────────────────────────────────
 const recentsFile = () => path.join(app.getPath('userData'), 'recents.json');
 
@@ -154,7 +169,7 @@ async function writeProject(dir, game) {
 }
 
 ipcMain.handle('project:new', async (_e, name, game) => {
-  const pick = await dialog.showOpenDialog(mainWindow, {
+  const pick = await openDialog({
     title: 'Choose where to keep your project',
     buttonLabel: 'Create project here',
     properties: ['openDirectory', 'createDirectory'],
@@ -171,7 +186,7 @@ ipcMain.handle('project:new', async (_e, name, game) => {
 
 ipcMain.handle('project:open', async (_e, dir) => {
   if (!dir) {
-    const pick = await dialog.showOpenDialog(mainWindow, {
+    const pick = await openDialog({
       title: 'Open a project — choose its game.json',
       filters: [{ name: 'FMV Studio project (game.json)', extensions: ['json'] }],
       properties: ['openFile'],
@@ -237,7 +252,7 @@ ipcMain.handle('media:readText', async (_e, dir, file) => {
 
 ipcMain.handle('media:choose', async (_e, dir, kind) => {
   const labels = { video: 'Videos', image: 'Images', audio: 'Sounds', subtitles: 'Subtitles (.srt or .vtt)' };
-  const pick = await dialog.showOpenDialog(mainWindow, {
+  const pick = await openDialog({
     title: 'Choose a file',
     filters: [{ name: labels[kind] || 'Media', extensions: EXT[kind] || [] }],
     properties: ['openFile'],
@@ -282,7 +297,7 @@ function usedMedia(game) {
 /** Ask where to put an export. (Smoke tests set FMV_STUDIO_EXPORT_TO to skip the dialog.) */
 async function chooseExportFolder(title) {
   if (process.env.FMV_STUDIO_EXPORT_TO) return process.env.FMV_STUDIO_EXPORT_TO;
-  const pick = await dialog.showOpenDialog(mainWindow, {
+  const pick = await openDialog({
     title, buttonLabel: 'Export here', properties: ['openDirectory', 'createDirectory'],
   });
   return pick.canceled ? null : pick.filePaths[0];

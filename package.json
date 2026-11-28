@@ -1,6 +1,6 @@
 {
   "name": "fmv-studio",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "A visual editor for making full-motion-video adventure games",
   "main": "main.js",
   "scripts": {

@@ -630,10 +630,13 @@ window.Studio.graph = (() => {
     return newSceneAt(p.x - NODE_W / 2 + (n % 5) * 24, p.y - NODE_H / 2 + (n % 5) * 24, type);
   }
 
-  function removeScene(id) {
+  async function removeScene(id) {
     const s = store().scene(id);
     if (!s) return;
-    if (!confirm(`Delete the scene “${s.name}”?\n\nAny links that lead to it will be cleared. You can undo this with Ctrl+Z.`)) return;
+    const undo = (window.studio && window.studio.platform === 'darwin') ? '⌘Z' : 'Ctrl+Z';
+    const sure = await window.Studio.app.ask(`Delete the scene “${s.name}”?`,
+      `Any links that lead to it will be cleared. You can undo this with ${undo}.`, 'Delete scene');
+    if (!sure || !store().scene(id)) return;
     store().deleteScene(id);
     store().commit('structure');
   }
