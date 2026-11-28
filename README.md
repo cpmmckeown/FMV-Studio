@@ -4,7 +4,16 @@ A visual editor for making full-motion-video games and interactive films — no 
 
 You lay scenes out on a map, link them with choices, and watch the real game play in the preview as you work. Export gives you a folder that runs in any browser.
 
-## Running it
+## Download
+
+To just use FMV Studio, get the latest version from the [Releases page](https://github.com/cpmmckeown/FMV-Studio/releases):
+
+- **FMV Studio Setup … .exe** installs it (no admin rights needed)
+- **FMV Studio … Portable.exe** runs without installing, handy on school computers
+
+Windows will warn that the app isn't from a known publisher the first time: choose **More info → Run anyway**.
+
+## Running it from the code
 
 ```bash
 npm install
