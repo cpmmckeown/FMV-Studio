@@ -6,12 +6,44 @@ You lay scenes out on a map, link them with choices, and watch the real game pla
 
 ## Download
 
-To just use FMV Studio, get the latest version from the [Releases page](https://github.com/cpmmckeown/FMV-Studio/releases):
+To just use FMV Studio, get the latest version from the [Releases page](https://github.com/cpmmckeown/FMV-Studio/releases).
+
+FMV Studio is free and isn't "signed" by Microsoft or Apple (that costs money every year), so both Windows and macOS will try to stop it the first time it's opened. This is normal, and you only have to get past it once.
+
+### Windows
 
 - **FMV Studio Setup … .exe** installs it (no admin rights needed)
 - **FMV Studio … Portable.exe** runs without installing, handy on school computers
 
-Windows will warn that the app isn't from a known publisher the first time: choose **More info → Run anyway**.
+The first time, Windows shows **"Windows protected your PC"**. Click **More info**, then **Run anyway**.
+
+### Mac
+
+There isn't a Mac download on the Releases page yet. Until there is, a Mac version can be built from the code on a Mac (see [Running it from the code](#running-it-from-the-code), then run `npx electron-builder --mac` and look in `dist/`).
+
+To open it the first time, first check your macOS version (Apple menu → **About This Mac**).
+
+**macOS 15 (Sequoia) or newer.** Right-click → Open no longer works on these versions, so it has to be allowed in System Settings:
+
+1. Drag **FMV Studio** into your **Applications** folder and double-click it.
+2. macOS says it can't be opened or that Apple couldn't check it. Click **Done** (not **Move to Bin**).
+3. Open **System Settings** (Apple menu → System Settings) and click **Privacy & Security** in the sidebar.
+4. Scroll right down to the **Security** section. There's a line saying **FMV Studio** was blocked. Click **Open Anyway** next to it.
+   (This line only appears for about an hour after step 2. If it isn't there, double-click FMV Studio again, then come back.)
+5. Type your Mac's password, or use Touch ID.
+6. One last box appears: click **Open Anyway**.
+
+From then on it opens like any other app.
+
+**macOS 14 (Sonoma) or older.** In your Applications folder, hold **Control** and click **FMV Studio** (or right-click it), choose **Open**, then click **Open** again in the box that appears.
+
+**If macOS says the app "is damaged and can't be opened"**, it isn't really damaged: that's a stronger version of the same block, which sometimes happens with apps downloaded in a browser. Open **Terminal** (in Applications → Utilities), paste this line and press Return:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/FMV Studio.app"
+```
+
+Then open FMV Studio normally.
 
 ## Running it from the code
 
@@ -105,6 +137,8 @@ Each video scene can take an `.srt` or `.vtt` file (under On screen, or drop it 
 
 - **For the web**: `<title> (web)/`, with `index.html`, the player, `game.js` (the game data), only the media the game uses, and the font its buttons use (from `runtime/fonts/`, so no internet is needed).
 - **As a Windows / Mac / Linux app**: FMV Studio copies its own Electron runtime, puts the web version inside it with the small shell in `desktop/`, and stamps on the game's name and icon (Windows uses `rcedit`; a Mac app gets an `.icns`, an edited `Info.plist` and an ad-hoc `codesign`). It always makes an app for the kind of computer FMV Studio is running on. The Mac path has not been tested yet.
+
+Games exported as apps aren't signed either, so their players meet the same warning the first time. Point them at the [Download](#download) instructions above (they work the same for any app, with the game's name in place of FMV Studio).
 
 Both versions save the player's progress (`localStorage`, one save per game id), offer Continue / New game when reopened, and open a pause menu on Esc.
 
